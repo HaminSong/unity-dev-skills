@@ -1,5 +1,6 @@
 # Agents working in this repository
 
+- **This project had code before these rules were added.** The documents below came from a template and are marked *adopted*: where the existing code does something else, the existing code wins. The table at the top of `docs/coding-guidelines.md` says which rules the project follows.{{EXISTING}}
 - **Before starting**, read `docs/README.md` (the docs index) and open only the documents the task needs. For code changes read `docs/coding-guidelines.md`; for git or parallel work read `docs/collaboration.md`.
 - **Design, look, balance or scope changes** follow `docs/workflow.md`: write a proposal first and do not change the game until the user decides.
 - **Before finishing**, update the related docs to match the new state (`docs/ARCHITECTURE_MAP.md` when the structure changes). Do not write separate handoff notes — the docs are the handoff.

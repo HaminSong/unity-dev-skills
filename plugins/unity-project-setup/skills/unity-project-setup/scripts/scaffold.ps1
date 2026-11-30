@@ -252,7 +252,7 @@ if (-not $DocsOnly) {
     }
     if ($occupied.Count -gt 0) {
         Stop-Scaffold ("Layer folder(s) already contain code; a new asmdef would capture it and starter code may collide with it:`n  " + ($occupied -join "`n  ") +
-            "`nNothing was written. For a project that already has code, re-run with -DocsOnly (docs and rule files only: no asmdefs, no starter code)" +
+            "`nNothing was written. For a project that already has code, re-run with -DocsOnly (docs and rule files only: no asmdefs, no starter code; add -DryRun to see first what it would write)" +
             " and follow 'Adopting in an existing project' in references/setup-decisions.md.")
     }
 }
@@ -580,8 +580,10 @@ function Render([string]$text, [bool]$isDocs) {
     return $text
 }
 
+# The first line that carries text; the provenance comment the templates start with does not count.
+$docMarker = "Written by the unity-project-setup skill"
 function First-Line([string]$text) {
-    foreach ($line in ($text -split "`r?`n")) { if ($line.Trim()) { return $line.Trim() } }
+    foreach ($line in ($text -split "`r?`n")) { if ($line.Trim() -and -not $line.TrimStart().StartsWith("<!--")) { return $line.Trim() } }
     return ""
 }
 
@@ -734,11 +736,17 @@ else {
     Write-Output "URP     : $useUrp   Skip: $(if ($Skip.Count) { $Skip -join ', ' } else { '(none)' })   Fast Play Mode: $([bool]$FastPlayMode)"
 }
 if ($outsideLine) { Write-Output "Scripts : $outsideLine" }
-Write-Output "Git     : stable branch '$stable'   LFS entries: $(if ($useLfs) { 'yes' } else { 'no' })   Naming rules in .editorconfig: $(if ($useNaming) { 'yes' } else { 'no' })"
+$gitState = "no repository here"
+if ($inRepo) {
+    $branch = Invoke-Git @("symbolic-ref", "--short", "-q", "HEAD")
+    $gitState = if ($branch.Ok -and $branch.Lines.Count -gt 0) { "on branch '$($branch.Lines[0])'" } else { "HEAD detached (on no branch)" }
+}
+Write-Output "Git     : $gitState   stable branch '$stable'   LFS entries: $(if ($useLfs) { 'yes' } else { 'no' })   Naming rules in .editorconfig: $(if ($useNaming) { 'yes' } else { 'no' })"
 Write-Output "Editor  : $editorLine"
 Write-Output ""
 
 $created = 0; $skipped = 0
+$wroteGuidelines = $false
 $merges = New-Object System.Collections.Generic.List[string]
 try {
     foreach ($op in $ops) {
@@ -749,14 +757,15 @@ try {
             if (-not $DryRun) { New-Item -ItemType Directory -Force -Path $op.Path | Out-Null }
             continue
         }
+        $key = $rel.Replace('\', '/')
         if (Test-Path -LiteralPath $op.Path) {
             $skipped++
-            $key = $rel.Replace('\', '/')
             $existing = [IO.File]::ReadAllText($op.Path)
-            # Under docs/, a file with the same name but another title is the project's own document, not an earlier copy of the
-            # template's. The game's name in a title may have changed since, so it is not part of the comparison.
+            # Under docs/, a file with the same name is the project's own document unless it carries the template's provenance
+            # comment (which survives translation and rewriting) or, for files from before that comment existed, the template's
+            # title. The game's name in a title may have changed since, so it is not part of the comparison.
             $isOwn = $false
-            if ($key.StartsWith("docs/") -and $key -ne "docs/README.md") {
+            if ($key.StartsWith("docs/") -and $key -ne "docs/README.md" -and -not $existing.Contains($docMarker)) {
                 $titlePattern = '^' + [regex]::Escape((First-Line $op.Content)).Replace([regex]::Escape($productDisplay), '.*') + '$'
                 $isOwn = (First-Line $existing) -notmatch $titlePattern
             }
@@ -771,6 +780,7 @@ try {
         }
         Write-Output "WRITE  $rel"
         $created++
+        if ($key -eq "docs/coding-guidelines.md") { $wroteGuidelines = $true }
         if (-not $DryRun) {
             New-Item -ItemType Directory -Force -Path ([IO.Path]::GetDirectoryName($op.Path)) | Out-Null
             [IO.File]::WriteAllText($op.Path, $op.Content, $utf8NoBom)
@@ -792,9 +802,9 @@ if ($merges.Count -gt 0) {
     foreach ($m in $merges) { Write-Output "  $m" }
 }
 $next = @()
-if ($rulesAdopted) { $next += "check the adopted rules against the existing code (the 'Adopted' table at the top of docs/coding-guidelines.md)" }
-if ($merges.Count -gt 0) { $next += "merge the files listed above" }
 if ($writeCode) { $next += "let Unity compile, run Tools > Project Setup > Apply Defaults, save the project (File > Save Project) and run the EditMode tests" }
 elseif ($addTestsOnly) { $next += "let Unity compile and run the EditMode tests" }
+if ($rulesAdopted -and $wroteGuidelines) { $next += "check the adopted rules against the existing code (the 'Adopted' table at the top of docs/coding-guidelines.md)" }
+if ($merges.Count -gt 0) { $next += "merge the files listed above" }
 if ($next.Count -eq 0) { $next += "nothing to compile or apply" }
 Write-Output "Next   : $($next -join '; then ')."

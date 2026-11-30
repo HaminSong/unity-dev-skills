@@ -139,8 +139,8 @@ try {
     Check ((Read-Text $a ".gitattributes") -match '(?m)^\*\.png\s+lfs') "no repository: LFS entries kept"
 
     # 10. Without -Product the docs still name the game (ProjectSettings first, folder name as a fallback)
-    Check ((Get-Content -LiteralPath (Join-Path $b "docs/README.md"))[2] -match '^B ') "docs index falls back to the folder name"
-    Check ((Get-Content -LiteralPath (Join-Path $b "docs/ARCHITECTURE_MAP.md"))[0] -match '^# B ') "architecture map title falls back to the folder name"
+    Check ((Read-Text $b "docs/README.md") -match '(?m)^B \S') "docs index falls back to the folder name"
+    Check ((Read-Text $b "docs/ARCHITECTURE_MAP.md") -match '(?m)^# B \S') "architecture map title falls back to the folder name"
 
     # 11. A layer asmdef with the same name is not proof of a re-run: code this template did not write still stops the scaffold
     $f = New-FakeProject "F" $full
@@ -163,7 +163,7 @@ try {
     Check ($guideF -match 'Adopted into an existing project' -and $guideF -match 'not followed: the template''s `IEventBus` was not added' -and $guideF -match 'does not enforce these in this project') "-DocsOnly marks the coding rules as adopted, not in force"
     Check ((Read-Text $f "docs/architecture-design.md") -match 'Adopted into an existing project') "-DocsOnly marks the design doc as a target"
     $mapF = Read-Text $f "docs/ARCHITECTURE_MAP.md"
-    Check ($mapF -match '^# Village Prototype ' -and $mapF -notmatch 'IEventBus' -and $mapF -match '`VillageBootstrap`') "-DocsOnly map: product from ProjectSettings, no starter code listed, given composition root"
+    Check ($mapF -match '(?m)^# Village Prototype ' -and $mapF -notmatch 'IEventBus' -and $mapF -match '`VillageBootstrap`') "-DocsOnly map: product from ProjectSettings, no starter code listed, given composition root"
     Check ((Read-Text $f "docs/collaboration.md") -match '`VillageBootstrap`') "-CompositionRoot reaches collaboration.md"
     Check ((Read-Text $f ".editorconfig") -notmatch 'dotnet_naming') "-DocsOnly leaves the naming rules out of .editorconfig"
     $leftoverF = Get-ChildItem -LiteralPath $f -Recurse -File | Select-String -Pattern '\{\{[A-Z_]+\}\}' -List
@@ -397,6 +397,22 @@ try {
     [void](& $exe -NoProfile -ExecutionPolicy Bypass -Command $command 2>&1 | Out-String)
     $year = (Get-Date).ToString("yyyy", [Globalization.CultureInfo]::InvariantCulture)
     Check ((Read-Text $t7 "docs/workflow.md") -match "\*\*Created\*\* $year-") "the Created date is written in the Gregorian calendar whatever the user's culture"
+    # 17. Found when fresh agents followed the rewritten SKILL.md
+    Check ((Invoke-Scaffold @("-ProjectPath", $c, "-DryRun")).Output -match "(?m)^Git\s+: no repository here ") "the Git line says when there is no repository"
+    [void](Invoke-GitIn $m @("checkout", "-q", "--detach"))
+    Check ((Invoke-Scaffold @("-ProjectPath", $m, "-DryRun")).Output -match "(?m)^Git\s+: HEAD detached") "the Git line says when HEAD is detached"
+    Check ((Invoke-Scaffold @("-ProjectPath", $l, "-DryRun")).Output -match "(?m)^Git\s+: on branch 'master'") "the Git line names the current branch"
+
+    # A doc that was translated or rewritten after setup is still this skill's document on a later run
+    $guidePath = Join-Path $f "docs/coding-guidelines.md"
+    $firstLine = (Get-Content -LiteralPath $guidePath)[0]
+    Check ($firstLine -match '^<!-- Written by the unity-project-setup skill') "generated docs start with a provenance comment"
+    Set-Content -LiteralPath $guidePath ($firstLine + "`n# Translated title`n`nrewritten body, coding-guidelines")
+    $r = Invoke-Scaffold @("-ProjectPath", $f, "-DocsOnly", "-DryRun")
+    Check ($r.Output -match "SKIP\s+docs.coding-guidelines\.md \(exists\)" -and $r.Output -notmatch "coding-guidelines\.md \(exists: the project's own") "a translated doc that kept the provenance comment is not mistaken for the project's own"
+    Check ($r.Output -notmatch "check the adopted rules") "a later run does not ask again to check rules that were already written"
+    Check ((Read-Text $f2 "AGENTS.md") -match 'had code before these rules were added') "a fresh AGENTS.md on an existing project says the rules are adopted"
+    Check ((Read-Text $a "AGENTS.md") -notmatch 'had code before these rules') "a new project's AGENTS.md does not"
 }
 finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

@@ -1,3 +1,4 @@
+<!-- Written by the unity-project-setup skill. Keep this line: a later run uses it to recognise the file. -->
 # Workflow — from idea to shipped change
 
 - **Created** {{DATE}}

@@ -1,3 +1,4 @@
+<!-- Written by the unity-project-setup skill. Keep this line: a later run uses it to recognise the file. -->
 # Coding guidelines
 
 - **Created** {{DATE}}
@@ -16,7 +17,7 @@
 > | File size limits (§4) | not checked (files over 400 lines go under architecture-design §5) |{{EXISTING}}
 > | Tests for every Core change (§5) | not checked |{{EXISTING}}
 >{{EXISTING}}
-> Write each status as `followed`, `partly: <where not>` or `not followed: <what the code does instead>`, and add a row for any other rule here the code does differently.{{EXISTING}}
+> Write each status as `followed`, `partly: <where not>`, `not followed: <what the code does instead>` or `does not apply yet`, and add a row for any other rule here the code does differently.{{EXISTING}}
 
 ## 1. Structure
 

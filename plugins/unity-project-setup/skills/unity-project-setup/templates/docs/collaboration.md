@@ -1,3 +1,4 @@
+<!-- Written by the unity-project-setup skill. Keep this line: a later run uses it to recognise the file. -->
 # Collaboration — branches, commits, parallel work
 
 - **Created** {{DATE}}
@@ -5,7 +6,7 @@
 
 ## 1. Branches
 
-- The remote holds only `{{STABLE_BRANCH}}` and `develop`. Day-to-day work happens on `develop`.
+- Only `{{STABLE_BRANCH}}` and `develop` are pushed to a remote. Day-to-day work happens on `develop`.
 - One task = one branch: **`feat/<short-name>`** (fixes and docs too — the commit title says what kind of change it is).
 - When done, merge into `develop`; the only branch ever pushed is `develop`, and only when the user says so. Task branches are not pushed and are deleted after merging. `{{STABLE_BRANCH}}` is updated by the user, for releases.
 - History-rewriting commands (force push, rebasing pushed commits, `reset --hard`) only when the user explicitly asks.

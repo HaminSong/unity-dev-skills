@@ -1,3 +1,4 @@
+<!-- Written by the unity-project-setup skill. Keep this line: a later run uses it to recognise the file. -->
 # Docs index
 
 {{PRODUCT_DISPLAY}} — (one-line description of the game)

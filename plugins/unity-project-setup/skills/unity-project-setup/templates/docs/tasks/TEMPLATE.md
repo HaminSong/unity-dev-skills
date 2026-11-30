@@ -1,3 +1,4 @@
+<!-- Written by the unity-project-setup skill. Keep this line: a later run uses it to recognise the file. -->
 # NN. Title
 
 - **Status** waiting | in progress | in review | done
