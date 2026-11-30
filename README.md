@@ -2,7 +2,7 @@
 
 [![scaffold CI](https://github.com/HaminSong/unity-dev-skills/actions/workflows/scaffold.yml/badge.svg)](https://github.com/HaminSong/unity-dev-skills/actions/workflows/scaffold.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.3.0-orange.svg)](https://github.com/HaminSong/unity-dev-skills/releases)
+[![Version](https://img.shields.io/badge/version-0.4.0-orange.svg)](https://github.com/HaminSong/unity-dev-skills/releases)
 [![Unity 6](https://img.shields.io/badge/Unity-6-black.svg?logo=unity)](https://unity.com)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757.svg)](https://docs.claude.com/en/docs/claude-code/plugins)
 
@@ -177,7 +177,7 @@ tests/ship-sync.Tests.ps1                ship-to-develop git steps against throw
 .github/workflows/scaffold.yml           CI: the checks on Ubuntu, macOS and Windows
 ```
 
-## Verification status (0.3.0)
+## Verification status (0.4.0)
 
 - **Automated (CI on every push to `main` and every pull request):** two scripts run on PowerShell 7 (Ubuntu, macOS, Windows) and Windows PowerShell 5.1.
   - [`tests/scaffold.Tests.ps1`](tests/scaffold.Tests.ps1), 142 checks: dry run and real run, then a re-run that skips everything, also with the `.meta` files Unity writes beside every script; folders, asmdefs and reference rules; layer removal, URP off and fast Play Mode; missing-package warnings, invalid input and a non-Unity folder; a trailing path separator; refusing a layer folder that already holds code, with nothing written, including when a same-named asmdef is already there; `-DocsOnly` (no code or folders, adoption notes, merge report, existing files unchanged); product name read from the project; LFS entries left out when binaries are already committed without LFS; stable branch detection (also with no commits yet, a single differently named branch, an unreadable repository); a project without Test Framework; reserved prefixes and a type named like the prefix; a file where a folder must go; a hand-written `.gitignore`; a stale `EditorInstance.json`; `-Adopted` for a project with its own scripts outside the layers; re-runs on a project that has grown (kept prefix and skipped layers, late test assembly); the project's own files under a starter file's name; a same-named assembly elsewhere; a path too long for Windows PowerShell 5.1; the repository's `.git/config` left untouched
@@ -204,7 +204,17 @@ tests/ship-sync.Tests.ps1                ship-to-develop git steps against throw
   - Following `ship-to-develop`, the agent staged only the setup files, leaving the work in progress untouched. It committed on a `feat/` branch, merged into `develop`, and **stopped before pushing** to ask.
 
   ![Unity Test Runner: 13 EventBus tests passing](media/test-runner.jpg)
+- **0.4.0, run on the author's machine by a coding agent** (Unity 6000.3.10f1, batch mode unless noted):
+  - New project: 27 files written; the generated code compiles; Apply Defaults runs and its settings (a new product name, fast Play Mode) are on disk after the batch run quits; 13/13 EditMode tests; a second scaffold run after Unity wrote its `.meta` files skips all 27. 13/13 on Unity 6000.6.3f1 as well.
+  - A project without Test Framework compiles (the test assembly is left out); after installing the package and running the scaffold again, the two test files are added and 13/13 pass.
+  - `-Adopted` beside a script outside the layers, and another prefix with the three optional layers skipped and a non-ASCII product name: both compile and pass 13/13.
+  - A type named like the prefix: `using <Prefix>.Core;` outside the layers fails with `CS0426`, which is why the scaffold warns.
+  - Existing project (27 scripts in the layer folders under same-named asmdefs, 248 binaries committed without LFS, `master` + `develop`), fresh clone: the plain run is refused with nothing written; `-DocsOnly` writes 11 files, none under `Assets/`, no tracked file modified, `.git/config` untouched; Unity then compiles it with 0 errors and its own 19 EditMode tests pass. The same in a live Editor.
+  - A clone of a scaffolded project: Unity recreates the empty folders from their `.meta` files and `git status` stays clean.
+  - A second Unity (batch mode) on a project that is already open exits with code 1 and no reason in its log.
+  - Agents with no prior context followed SKILL.md end to end on an existing project and on new ones, before and after it was rewritten.
 - **Not yet verified:**
+  - Unity 2022 LTS or older (everything above is Unity 6)
   - Unity compile and tests in CI (these run only on the author's machine today)
   - installing on agents other than Claude Code
   - moving an existing project's scripts into the layers (the adoption steps in `setup-decisions.md`)
