@@ -1,6 +1,7 @@
+<!-- Written by the unity-project-setup skill. Keep this line: a later run uses it to recognise the file. -->
 # Docs index
 
-{{PRODUCT}} — (one-line description of the game)
+{{PRODUCT_DISPLAY}} — (one-line description of the game)
 
 This index is a map: one short line per document, details inside the documents. Rules for adding entries, statuses and archiving are in [workflow.md](workflow.md) §4.
 

@@ -13,7 +13,7 @@ Asking for this skill approves committing and merging into the local `develop`. 
 - Stage **only the files you changed during this task (this conversation)**. Never `git add -A` or `git add .`.
 - The working tree usually contains changes from the user or other agents. Unless the task is about them, **do not stage**:
   - `Packages/`, `Assets/ThirdParty/`, binary assets you did not set out to change (fonts, textures, audio)
-  - `.claude/`, temporary captures and recordings, scratch files
+  - local agent settings (`.claude/settings.local.json`, `.claude/launch.json`), temporary captures and recordings, scratch files
 - If you are unsure whether you changed a file, list it and ask. If a file you changed also contains someone else's edits (check with `git diff`), ask.
 - For every new `.cs` file, stage its `.meta` too.
 
@@ -23,7 +23,7 @@ Update the `docs/` pages related to this task to the current state and stage the
 
 ## 3. Tests (when Core changed)
 
-If anything under `Assets/Scripts/Core/` changed, run the EditMode tests. Otherwise just confirm there are no compile errors.
+If anything under `Assets/Scripts/Core/` changed, run the EditMode tests (how: `docs/coding-guidelines.md` §5). Otherwise just confirm there are no compile errors.
 
 Before running tests:
 - Make sure the Editor is not in Play Mode. If it is, it may be someone else's session — wait or ask; do not stop it.
@@ -33,9 +33,9 @@ If any test fails, **do not commit**. Show the failures and stop.
 
 ## 4. Commit
 
-- **If `develop` exists only on the remote** (a fresh clone checks out just `main`), create the local branch first: `git branch develop origin/develop`. Without it, the commands below fail with `invalid reference: develop`.
-- **If there is no `develop` branch at all** (neither local nor `origin/develop`), tell the user and offer to create it locally from `main`. Creating it on the remote happens only with the push approval in step 6.
-- Commit on a `feat/<short-name>` branch. If you are on `develop` or `main`, create the branch from `develop` first (switching keeps your uncommitted changes).
+- **If `develop` exists only on the remote** (a fresh clone checks out just `{{STABLE_BRANCH}}`), create the local branch first: `git branch develop origin/develop`. Without it, the commands below fail with `invalid reference: develop`.
+- **If there is no `develop` branch at all** (neither local nor `origin/develop`), tell the user and offer to create it locally from `{{STABLE_BRANCH}}`. Creating it on the remote happens only with the push approval in step 6.
+- Commit on a `feat/<short-name>` branch. If you are on `develop` or `{{STABLE_BRANCH}}`, create the branch from `develop` first (switching keeps your uncommitted changes).
 - Message: title `feat|fix|refactor|docs|chore|test(scope): …` describing what changed and how (reason or condition in parentheses). Body: `- ` lines with what changed and numbers (before → after), and how it was verified. End with any attribution trailer your environment requires.
 - Never skip hooks (`--no-verify`).
 
@@ -64,7 +64,7 @@ git push origin develop
 
 - Before pushing, confirm with the user unless their request already said "push". Show what will be pushed (`git log --oneline origin/develop..develop`).
 - On merge conflicts, do not resolve them alone: show the files and both sides, and mention that `git merge --abort` returns to the previous state.
-- Do not push the task branch. Do not touch `main`.
+- Do not push the task branch. Do not touch `{{STABLE_BRANCH}}`.
 - If `git checkout` is blocked by someone else's changes, do not stash them away — show which files and ask.
 - If `git branch -d` refuses, do not force it with `-D`; find out why.
 

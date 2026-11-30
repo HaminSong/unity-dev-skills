@@ -1,10 +1,12 @@
 # Agents working in this repository
 
+- **This project had code before these rules were added.** The documents below came from a template and are marked *adopted*: where the existing code does something else, the existing code wins. The table at the top of `docs/coding-guidelines.md` says which rules the project follows.{{EXISTING}}
 - **Before starting**, read `docs/README.md` (the docs index) and open only the documents the task needs. For code changes read `docs/coding-guidelines.md`; for git or parallel work read `docs/collaboration.md`.
 - **Design, look, balance or scope changes** follow `docs/workflow.md`: write a proposal first and do not change the game until the user decides.
 - **Before finishing**, update the related docs to match the new state (`docs/ARCHITECTURE_MAP.md` when the structure changes). Do not write separate handoff notes — the docs are the handoff.
 - **Leave alone** `Packages/`, third-party asset packs (`Assets/ThirdParty`) and binary assets you did not set out to change (fonts, textures, audio) unless the task is about them. Others may be editing them.
-- **Layer rules**: `{{PREFIX}}.Core` never references UnityEngine. UI and Gameplay never reference each other. Details in `docs/architecture-design.md`.
+- **Layer rules**: `{{PREFIX}}.Core` never references UnityEngine. UI and Gameplay never reference each other. Details in `docs/architecture-design.md`.{{NEW}}
+- **Layer rules**: `docs/ARCHITECTURE_MAP.md` lists the assemblies this project has and which may reference which. Follow the code that is there; `docs/architecture-design.md` is a target to discuss, not a description.{{ADOPT}}
 
 ## Unity Editor
 
