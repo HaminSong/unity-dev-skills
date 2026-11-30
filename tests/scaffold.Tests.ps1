@@ -76,9 +76,13 @@ try {
     Check (@($leftover).Count -eq 0) "no unfilled placeholders"
     Check (@(Get-ChildItem -LiteralPath $a -Recurse -File -Filter *.meta).Count -eq 0) "no .meta files written"
 
-    # 3. Re-run skips everything
+    # 3. Re-run skips everything, also after Unity has written a .meta beside every file and folder
+    #    (Windows PowerShell 5.1 ignores -Include next to -LiteralPath, so a filter by extension is what keeps .meta files from counting as code)
+    Get-ChildItem -LiteralPath (Join-Path $a "Assets") -Recurse | ForEach-Object { Set-Content -LiteralPath ($_.FullName + ".meta") "guid: 0" }
+    Set-Content -LiteralPath (Join-Path $a "Assets/Scripts/UI/icon.png") "not code"
     $r = Invoke-Scaffold @("-ProjectPath", $a, "-Prefix", "Orbit")
-    Check ($r.Output -match "0 file\(s\) written, 27 skipped") "re-run skips all 27 files"
+    Check ($r.ExitCode -eq 0 -and $r.Output -match "0 file\(s\) written, 27 skipped") "re-run skips all 27 files, with .meta files and an image in the layer folders"
+    Get-ChildItem -LiteralPath (Join-Path $a "Assets") -Recurse -File -Filter *.meta | Remove-Item -Force
 
     # 4. Skipped layers, URP off, fast Play Mode
     $b = New-FakeProject "B" $full
@@ -100,9 +104,13 @@ try {
     $r = Invoke-Scaffold @("-ProjectPath", $c, "-DryRun")
     Check ($r.Output -match "WARN.*test-framework") "missing Test Framework warns"
     Check ($r.Output -notmatch "WARN.*inputsystem") "missing Input System is not treated as a problem"
+    Check ($r.Output -notmatch "Core\.Tests\.asmdef|EventBusTests\.cs" -and $r.Output -match "WRITE\s+Assets.Scripts.Core.EventBus\.cs" -and $r.Output -match "25 file\(s\)") "without Test Framework the test assembly is left out, the rest is written"
+    Set-Content -LiteralPath (Join-Path $c "Packages/packages-lock.json") '{"dependencies":{"com.unity.test-framework":{"version":"1.6.0","depth":1}}}'
+    $r = Invoke-Scaffold @("-ProjectPath", $c, "-DryRun")
+    Check ($r.Output -notmatch "WARN.*test-framework" -and $r.Output -match "27 file\(s\)") "Test Framework pulled in by another package (packages-lock.json) counts as installed"
 
     # 6. Invalid input is rejected
-    foreach ($bad in @(@("-Prefix", "game"), @("-Skip", "Core"), @("-Orientation", "Portrait"))) {
+    foreach ($bad in @(@("-Prefix", "game"), @("-Prefix", "System"), @("-Prefix", "Editor"), @("-Skip", "Core"), @("-Orientation", "Portrait"))) {
         $r = Invoke-Scaffold (@("-ProjectPath", $c, "-DryRun") + $bad)
         Check ($r.ExitCode -ne 0) "rejects $($bad -join ' ')"
     }
@@ -142,7 +150,7 @@ try {
     Set-Content -LiteralPath (Join-Path $f "AGENTS.md") "# house rules"
     Set-Content -LiteralPath (Join-Path $f ".gitignore") "/[Ll]ibrary/"
     $r = Invoke-Scaffold @("-ProjectPath", $f)
-    Check ($r.ExitCode -ne 0 -and $r.Output -match "already contain code" -and $r.Output -match "-DocsOnly") "existing code beside a same-named asmdef is refused and points to -DocsOnly"
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "ERROR\s+Layer folder\(s\) already contain code" -and $r.Output -notmatch "CategoryInfo" -and $r.Output -match "-DocsOnly") "existing code beside a same-named asmdef is refused and points to -DocsOnly"
     Check (-not (Test-Path -LiteralPath (Join-Path $f "docs")) -and -not (Test-Path -LiteralPath (Join-Path $f "Assets/Scripts/Core/EventBus.cs"))) "nothing written when refused (same-named asmdef)"
 
     # 12. -DocsOnly: docs and rule files only, marked as adopted, existing files reported for merging
@@ -159,7 +167,7 @@ try {
     Check ((Read-Text $f ".editorconfig") -notmatch 'dotnet_naming') "-DocsOnly leaves the naming rules out of .editorconfig"
     $leftoverF = Get-ChildItem -LiteralPath $f -Recurse -File | Select-String -Pattern '\{\{[A-Z_]+\}\}' -List
     Check (@($leftoverF).Count -eq 0) "-DocsOnly leaves no placeholders or mode markers"
-    Check ($r.Output -match 'MERGE\s+AGENTS\.md' -and $r.Output -match 'MERGE\s+\.gitignore.*line\(s\) missing' -and $r.Output -match 'Merge by hand') "existing AGENTS.md and .gitignore are reported for merging"
+    Check ($r.Output -match 'MERGE\s+AGENTS\.md' -and $r.Output -match 'MERGE\s+\.gitignore does not ignore:.*Temp/.*\.claude/settings\.local\.json' -and $r.Output -match 'Merge by hand') "existing AGENTS.md and .gitignore are reported for merging"
     $r = Invoke-Scaffold @("-ProjectPath", $f, "-DocsOnly", "-CompositionRoot", "VillageBootstrap")
     Check ($r.Output -match "0 file\(s\) written") "-DocsOnly re-run writes nothing"
 
@@ -203,6 +211,47 @@ try {
     [void](Invoke-GitIn $i @("commit", "-q", "-m", "notes"))
     $r = Invoke-Scaffold @("-ProjectPath", $i, "-DryRun")
     Check ($r.Output -match "stable branch 'main'" -and $r.Output -match "LFS entries: yes" -and $r.Output -notmatch "WARN.*LFS") "repository without committed binaries keeps LFS and detects main"
+    # 14. Contexts that used to go wrong quietly
+    $j = New-FakeProject "J" $full
+    Set-Content -LiteralPath (Join-Path $j "docs") "a file, not a folder"
+    $r = Invoke-Scaffold @("-ProjectPath", $j)
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "docs is a file where a folder is expected" -and -not (Test-Path -LiteralPath (Join-Path $j "AGENTS.md")) -and -not (Test-Path -LiteralPath (Join-Path $j "Assets"))) "a file where a folder must go is refused before anything is written"
+
+    $k = New-FakeProject "K" $full
+    New-Item -ItemType Directory -Force (Join-Path $k "Assets"), (Join-Path $k "docs"), (Join-Path $k "Library") | Out-Null
+    Set-Content -LiteralPath (Join-Path $k "Assets/Game.cs") "public sealed class Game { }"
+    Set-Content -LiteralPath (Join-Path $k "Assets/Notes.cs") "// the base class Game objects derive from lives elsewhere`npublic class Notes { }"
+    Set-Content -LiteralPath (Join-Path $k "docs/workflow.md") "# How we release"
+    Set-Content -LiteralPath (Join-Path $k ".gitignore") "Library/`nTemp/`nobj/`nLogs/`nUserSettings/`n*.csproj`n*.sln"
+    Set-Content -LiteralPath (Join-Path $k "Library/EditorInstance.json") '{ "process_id" : 999999, "version" : "6000.3.0f1" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $k, "-DryRun")
+    Check ($r.Output -match "WARN.*type named 'Game' exists \(Assets.Game\.cs\)") "a type named like the prefix is flagged (and a comment mentioning it is not)"
+    Check ($r.Output -match "SKIP\s+docs.workflow\.md \(exists: the project's own document") "a same-named document of the project's own is called out"
+    Check ($r.Output -match "(?m)^MERGE\s+\.gitignore does not ignore: \.claude/settings\.local\.json\s+\.claude/launch\.json\r?$") "a hand-written .gitignore is compared by what it ignores, not line by line"
+    Check ($r.Output -match "Editor\s+: not running on this project \(Library/EditorInstance\.json is left over") "a stale EditorInstance.json is not reported as an open Editor"
+    $r = Invoke-Scaffold @("-ProjectPath", $c, "-DryRun")
+    Check ($r.Output -match "(?m)^Editor\s+: not running on this project\r?$") "no EditorInstance.json: Editor reported as not running"
+    $r = Invoke-Scaffold @("-ProjectPath", $c, "-DocsOnly", "-FastPlayMode", "-Product", "X", "-DryRun")
+    Check ($r.Output -match "WARN\s+No effect with -DocsOnly.*-Product.*-FastPlayMode") "-DocsOnly says which options do nothing"
+
+    $l = New-FakeProject "L" $full
+    [void](Invoke-GitIn $l @("init", "-q"))
+    $r = Invoke-Scaffold @("-ProjectPath", $l, "-DryRun")
+    Check ($r.Output -match "stable branch 'master'") "a repository with no commits yet: the unborn branch is the stable branch"
+    $m = New-FakeProject "M" $full
+    Set-Content -LiteralPath (Join-Path $m "notes.txt") "text"
+    [void](Invoke-GitIn $m @("-c", "init.defaultBranch=trunk", "init", "-q"))
+    [void](Invoke-GitIn $m @("add", "notes.txt"))
+    [void](Invoke-GitIn $m @("commit", "-q", "-m", "notes"))
+    $r = Invoke-Scaffold @("-ProjectPath", $m, "-DryRun")
+    Check ($r.Output -match "stable branch 'trunk'") "a single branch with another name is taken as the stable branch"
+    [void](Invoke-GitIn $m @("branch", "release"))
+    $r = Invoke-Scaffold @("-ProjectPath", $m, "-DryRun")
+    Check ($r.Output -match "stable branch 'main'" -and $r.Output -match "WARN\s+Stable branch not detected") "several branches, none of them main or master: says so instead of guessing silently"
+    $n = New-FakeProject "N" $full
+    Set-Content -LiteralPath (Join-Path $n ".git") "gitdir: /nowhere"
+    $r = Invoke-Scaffold @("-ProjectPath", $n, "-DryRun")
+    Check ($r.Output -match "WARN\s+This folder has a \.git entry but git could not read it") "an unreadable repository is reported, not treated as no repository"
 }
 finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

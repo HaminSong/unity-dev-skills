@@ -25,7 +25,9 @@ Work through the steps in order. Steps 2 and 3 are deterministic and scripted; t
   - **Any holds code this skill did not write:** take the **existing-project path** — `-DocsOnly` in Step 2. This is true even when the folders and asmdef names already match the layout (`Game.Core.asmdef` and so on): matching names do not make the project a re-run, and starter code dropped next to real code duplicates what is there (a second composition root, an unused event bus). The scaffold checks this itself: without `-DocsOnly` it lists the folders, writes nothing and stops. A project this skill set up earlier and that has grown since is an existing project too.
 - **Existing files are never changed**, which can leave the setup incomplete: an `AGENTS.md` that never mentions the new docs, a `.gitignore` without the new lines. The scaffold prints a `MERGE` line for each such file, saying what is missing. Merge them by hand in Step 5; never leave them as they are without telling the user.
 - If the project contains code without its own asmdef outside `Assets/Scripts` (Asset Store packages, `Plugins/`), warn that layer assemblies cannot reference `Assembly-CSharp` or `Assembly-CSharp-firstpass`. Code that needs those assets will only compile after they get an asmdef.
-- If the Unity Editor has this project open, new files trigger a recompile. That is fine, but if it is in Play Mode, wait until it stops — never edit scripts during Play.
+- **Find out whether the Unity Editor has this project open before doing anything with Unity.** The scaffold's dry run prints an `Editor` line (it reads `Library/EditorInstance.json`, which exists only while an Editor has the project open, and checks that the process is alive).
+  - **`OPEN`:** work through that Editor (a bridge such as Unity MCP or `unity-cli`, or ask the user). Never launch a second Editor or a batch-mode run on the same project: Unity refuses, exits with code 1 and logs no reason, and a second window only shows the user an error dialog. New files trigger a recompile when the Editor regains focus. If it is in Play Mode, wait until it stops — never edit scripts during Play.
+  - **Not running:** opening the project or using batch mode is fine. Ask before opening a window on the user's screen.
 
 ### Step 1 — Ask once, with defaults
 
@@ -39,7 +41,7 @@ The skill makes no game-specific choices. Target platform, screen orientation, i
 
 | Setting | Default | Why it matters |
 |---|---|---|
-| Assembly / namespace prefix | `Game` | Becomes every asmdef name (`Game.Core`) and root namespace. Tedious to change later. PascalCase. |
+| Assembly / namespace prefix | `Game` | Becomes every asmdef name (`Game.Core`) and root namespace. Tedious to change later. PascalCase. Names .NET or Unity already use as a namespace (`System`, `Unity`, `UnityEngine`, `UnityEditor`, `Editor` …) are refused. If the project already has a type with that exact name (a `Game` class is common), the scaffold warns: pick another prefix, because scripts outside the layers could then no longer write `using Game.Core;`. |
 | Product and company name | Keep the project's current names | Pass `-Product` / `-Company` only if the user gives new names. Renaming moves `persistentDataPath` and PlayerPrefs, so existing save data would look lost. |
 | Layers to leave out | None | Only `Data`, `UI` and `Persistence` are optional. See `references/setup-decisions.md` before dropping any — when unsure, keep them. |
 | Fast Enter Play Mode | Off (Unity default) | Opt-in with `-FastPlayMode`: Play starts almost instantly because Domain Reload is skipped, but static fields keep values between Play sessions. Offer it; never turn it on without a yes. |
@@ -86,7 +88,9 @@ Options:
 - `-FastPlayMode` makes Apply Defaults turn Domain Reload off. Pass it only if the user said yes in Step 1.
 - `-Urp false` omits URP references even when URP is installed (default: auto-detect from `Packages/manifest.json`).
 - Existing files are reported as `SKIP` and left untouched. A `MERGE` line under a `SKIP` means the existing file leaves the setup incomplete; the summary repeats them under "Merge by hand". `.meta` files are never written — Unity generates them.
-- `WARN` lines mean a package is missing. Test Framework matters: the test assembly will not compile without it. Offer to install it (via `unity:unity-package-management` if available) rather than editing `manifest.json` by hand. Optional packages (Input System, uGUI/TextMeshPro, URP) are referenced only when installed.
+- A refusal is one `ERROR` line and exit code 1, with nothing written: read it out and act on it rather than retrying with different flags.
+- `WARN` lines are things to tell the user. Test Framework matters most: without it the test assembly and `EventBusTests` are **not written**, because one assembly that does not compile blocks Play Mode and every Editor menu. Everything else is written and compiles. Offer to install the package (via `unity:unity-package-management` if available) rather than editing `manifest.json` by hand, then run the scaffold again — it adds just the missing test files. Optional packages (Input System, uGUI/TextMeshPro, URP) are referenced only when installed.
+- `SKIP … (exists: the project's own document …)` means a file under `docs/` already has that name but is not the template's. Read it, and make sure `AGENTS.md` and the docs index describe it for what it is.
 
 What the script lays down:
 
@@ -108,14 +112,14 @@ What the script lays down:
 
 Settings are applied through the Editor API rather than by copying `ProjectSettings/*.asset`. Those files change format between Unity versions; copying them from another project corrupts settings or is silently ignored.
 
-1. Let Unity compile the new files: focus the Editor, or press Ctrl+R / Cmd+R to refresh. Check the Console has zero errors; the new **Tools** menu appearing is a quick sign the Editor assembly compiled. The `unity` CLI can also recompile a running Editor, but only once the project has the Unity Pipeline package.
+1. Let Unity compile the new files: focus the Editor, or press Ctrl+R / Cmd+R to refresh. If the Editor is not running (the `Editor` line from Step 2), batch mode can do steps 1–4 instead; if it is open, never start a second instance. Check the Console has zero errors; the new **Tools** menu appearing is a quick sign the Editor assembly compiled. The `unity` CLI can also recompile a running Editor, but only once the project has the Unity Pipeline package.
 2. Run **Tools > Project Setup > Apply Defaults**. It is idempotent and sets only what the workflow needs:
    - Asset Serialization: Force Text; Version Control: Visible Meta Files (git diffs and merges depend on them)
    - Product and company name, only if new ones were given at scaffold time
    - Only with `-FastPlayMode`: Enter Play Mode Options on, Domain Reload off, Scene Reload on. Without it, Enter Play Mode settings are left untouched. The coding rule "reset mutable statics on Play" in `coding-guidelines.md` applies either way, so the project can switch later without new bugs.
    It never changes orientation, input handling, color space or target platform.
 3. Ask the user to run **File > Save Project**, or do it yourself if you drive the Editor. Settings are written to `ProjectSettings/` only when Unity saves; until then they live in memory.
-4. Run the `<Prefix>.Core.Tests` EditMode tests and confirm all 13 pass. Close any open Prefab Mode stage first — a test run can write a stale copy over an open prefab.
+4. Run the `<Prefix>.Core.Tests` EditMode tests and confirm all 13 pass (if Test Framework was missing, install it and re-run the scaffold first). Close any open Prefab Mode stage first — a test run can write a stale copy over an open prefab.
 
 The render pipeline is detected, not asked: if URP is in the manifest, Gameplay, UI and Editor reference the URP runtime assemblies. HDRP or a custom pipeline gets no pipeline references; add them to the layers that need them.
 
