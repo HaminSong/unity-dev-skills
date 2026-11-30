@@ -16,8 +16,8 @@
 |---|---|---|---|
 | `{{PREFIX}}.Core` | `Scripts/Core` | Pure rules, calculations, contracts (interfaces), events, save DTOs | None (`noEngineReferences`) |
 | `{{PREFIX}}.Data` | `Scripts/Data` | Tuning values and content definitions (ScriptableObjects) | Core |
-| `{{PREFIX}}.Gameplay` | `Scripts/Gameplay` | Physics, input, world objects, camera, audio playback | Core, Data, Input System (, URP) |
-| `{{PREFIX}}.UI` | `Scripts/UI` | HUD, screens, popups | Core, uGUI, TextMeshPro, Input System (, URP) |
+| `{{PREFIX}}.Gameplay` | `Scripts/Gameplay` | Physics, input, world objects, camera, audio playback | Core, Data (+ Input System, TextMeshPro, URP when installed) |
+| `{{PREFIX}}.UI` | `Scripts/UI` | HUD, screens, popups | Core (+ uGUI, TextMeshPro, Input System, URP when installed) |
 | `{{PREFIX}}.Persistence` | `Scripts/Persistence` | Save file I/O (implements `ISaveService`) | Core |
 | `{{PREFIX}}.Bootstrap` | `Scripts/Bootstrap` | Composition root, scene transitions. The only layer that knows every other | Core, Data, Gameplay, UI, Persistence |
 | `{{PREFIX}}.Editor` | `Scripts/Editor` | Editor menus, asset generation, inspector tools (Editor only) | All |

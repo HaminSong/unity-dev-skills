@@ -44,10 +44,10 @@ AI 코딩 에이전트와 함께 Unity 게임을 만들기 위한 에이전트 �
 ### 이렇게 요청하면 됩니다
 
 - *"이 Unity 프로젝트 세팅해 줘 — 폴더, 어셈블리, 코딩 규칙까지."*
-- *"방금 `D:\Dev\Orbit`에 빈 Unity 프로젝트를 만들었어. 접두어 `Orbit`, 가로 화면으로 세팅해 줘."*
+- *"방금 `D:\Dev\Orbit`에 빈 Unity 프로젝트를 만들었어. 접두어 `Orbit`으로 세팅해 줘."*
 - *"AI 에이전트 여럿이 나눠서 작업할 수 있게 준비해 줘."*
 
-에이전트가 접두어, 이름, 화면 방향, 뺄 레이어를 한 번에 묻고, 무엇이 생길지 미리 보여 준 뒤 아래를 만듭니다.
+에이전트가 접두어, 이름, 뺄 레이어, 빠른 Play 모드를 한 번에 묻고, 무엇이 생길지 미리 보여 준 뒤 아래를 만듭니다.
 
 ```
 Assets/
@@ -83,7 +83,7 @@ Unity 공식 [`unity:new-unity-project`](https://github.com/Unity-Technologies/u
 
 ### 필요한 것
 
-- Input System과 Test Framework 패키지가 있는 Unity 6 프로젝트(없으면 스크립트가 경고합니다)
+- Test Framework 패키지가 있는 Unity 6 프로젝트(없으면 스크립트가 경고합니다). Input System, uGUI/TextMeshPro, URP는 선택이며, 설치돼 있을 때만 어셈블리 참조가 추가됩니다.
 - PowerShell: Windows PowerShell 5.1(기본 내장) 또는 PowerShell 7(`pwsh`). Windows, macOS, Linux 모두 CI로 확인합니다.
 - 선택: Git, Git LFS, [`unity-cli`](https://github.com/Unity-Technologies/unity-agent-plugin)(에이전트가 에디터 새로고침·메뉴 실행·테스트를 직접 하려면)
 
@@ -95,9 +95,8 @@ Unity 공식 [`unity:new-unity-project`](https://github.com/Unity-Technologies/u
 - **어셈블리가 참조 범위를 바꿉니다.**
   - 레이어 어셈블리는 `Assembly-CSharp`를 참조할 수 없습니다. 따라서 asmdef가 없는 에셋스토어 에셋은 레이어 코드에서 쓸 수 없습니다.
   - 레이어 폴더(예: `Assets/Scripts/UI`)에 이미 코드가 있으면 스캐폴드가 아무것도 쓰지 않고 멈춥니다. 이미 스크립트가 있는 기존 프로젝트는 스크립트를 무작정 돌리지 말고 [`setup-decisions.md`](plugins/unity-project-setup/skills/unity-project-setup/references/setup-decisions.md)의 도입 절차를 따르세요.
-- **Apply Defaults가 바꾸는 설정:**
-  - **Input System 전용:** 옛 `UnityEngine.Input`을 쓰는 코드는 실행 중 에러가 납니다. 패키지가 없으면 바꾸지 않고 경고만 합니다.
-  - **Linear 색 공간:** 기존 아트의 색감이 달라집니다.
+- **Apply Defaults는 최소한만 바꿉니다.**
+  - **게임별 설정은 강제하지 않습니다.** 대상 플랫폼, 화면 방향, 입력 방식(Input System, 옛 Input, 플러그인), 색 공간, UI 방식은 프로젝트에 원래 있던 그대로 둡니다. Apply Defaults는 Force Text, Visible Meta Files, 제품·회사 이름만 설정합니다.
   - **빠른 Play 모드(Domain Reload 끔)는 선택 사항**이며, 기본값은 Unity 기본(켜짐)입니다.
 - **git 규칙은 정해진 방식이 있습니다.**
   - 협업자 모두 Git LFS가 필요합니다. `git lfs install --local`이라 이 저장소에만 적용됩니다.
@@ -128,8 +127,9 @@ Unity 공식 [`unity:new-unity-project`](https://github.com/Unity-Technologies/u
   - [`tests/ship-sync.Tests.ps1`](tests/ship-sync.Tests.ps1) 검사 15개: 남의 커밋 안 된 작업이 있는 임시 저장소에서 `ship-to-develop` git 단계 — 로컬 `develop`이 없는 새 클론, 뒤처지기만 한 `develop` 앞으로 감기(작업 트리 그대로), 양쪽에 커밋이 있을 때 멈춤과 승인 뒤 병합. 0.2.1의 "커밋 전 `git pull --rebase`"가 같은 상황에서 거부되는 것도 확인합니다.
 - **작성자가 직접 실행(Unity 6000.3.28f1, 배치 모드):**
   - 생성된 코드가 컴파일되고, 스크립트가 폴더에 맞는 어셈블리로 들어갑니다.
-  - Apply Defaults가 설정을 적용하고 저장합니다. Input System 패키지가 없으면 입력 설정을 건드리지 않습니다.
+  - Apply Defaults가 설정을 적용하고 저장합니다.
   - EditMode 테스트 13/13 통과. 이 중 Publish 메모리 할당 검사는 실제로 할당이 생기면 실패하는 것까지 확인했습니다.
+  - Apply Defaults에서 게임별 설정을 뺀 뒤: Input System 패키지가 없는 새 프로젝트에서 화면 방향·입력 방식·색 공간이 Apply Defaults 전후로 그대로이고(제품·회사 이름만 바뀜), 테스트 13/13 통과
   - 금지된 참조는 컴파일 오류가 납니다: Core → UnityEngine(`CS0246`), UI → Gameplay(`CS0234`).
   - 0.2.2 재실행(URP 17.3.0까지 넣은 새 프로젝트): 레이어마다 스크립트를 넣으면 어셈블리 8개가 모두 빌드되고 패키지 참조(TextMeshPro, uGUI, Input System, URP)가 풀립니다. Apply Defaults 설정 6가지 저장, 테스트 13/13 통과. `<접두어>.Editor` 네임스페이스 안의 `: Editor`는 `CS0118`, `: UnityEditor.Editor`는 컴파일됩니다.
   - git 단계: `main` 먼저 커밋 후 `develop`, 전역 설정을 바꾸지 않는 LFS, UnityYAMLMerge 병합, 원격 없는 `ship-to-develop` 순서

@@ -31,9 +31,9 @@
 
 ## 3. Unity pitfalls (mandatory)
 
-- **New Input System only.** Never use legacy `UnityEngine.Input` or `StandaloneInputModule`.
-- When creating uGUI at runtime:
-  1. Clicks need an `EventSystem` with an `InputSystemUIInputModule`.
+- **One input path.** Use the input handling the project already uses (Input System package, legacy `UnityEngine.Input`, or an input plugin) everywhere; don't mix two for the same action.
+- If the project uses uGUI, when creating it at runtime:
+  1. Clicks need an `EventSystem` with the input module that matches the project's input handling (`InputSystemUIInputModule` for the Input System package, `StandaloneInputModule` for legacy Input).
   2. `AddComponent<Button>()` does not set `targetGraphic` — assign it yourself.
   3. A `Button`'s ColorTint overwrites `Image.color` as soon as it is active — put background colors in the `ColorBlock`.
 - **Inside `{{PREFIX}}.*` namespaces, write `UnityEditor.Editor` in full.** The Editor assembly's namespace is `{{PREFIX}}.Editor`, so a bare `Editor` (as in `class FooInspector : Editor`) resolves to that namespace and fails with `CS0118: 'Editor' is a namespace but is used like a type`. Write `: UnityEditor.Editor`, or alias it: `using UnityEditorBase = UnityEditor.Editor;`.

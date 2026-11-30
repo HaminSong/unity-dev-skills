@@ -29,10 +29,10 @@ The rules were not designed up front. Each was added after a real incident on a 
 Ask your agent something like:
 
 - *"Set up this Unity project — folders, assemblies, coding rules."*
-- *"I just created an empty Unity project at `D:\Dev\Orbit`. Scaffold it with prefix `Orbit`, landscape."*
+- *"I just created an empty Unity project at `D:\Dev\Orbit`. Scaffold it with prefix `Orbit`."*
 - *"Get this project ready for AI agents to work on in parallel."*
 
-The agent asks a handful of questions (prefix, names, orientation, optional layers), shows a dry run, then creates:
+The agent asks a handful of questions (prefix, names, optional layers, fast Play Mode), shows a dry run, then creates:
 
 ```
 Assets/
@@ -78,7 +78,7 @@ These routes follow the shared format but **have only been tested in Claude Code
 
 ### Requirements
 
-- Unity 6 project with the **Input System** and **Test Framework** packages (the scaffold warns if they are missing)
+- Unity 6 project with the **Test Framework** package (the scaffold warns if it is missing). Input System, uGUI/TextMeshPro and URP are optional: their assembly references are added only when installed.
 - PowerShell to run `scaffold.ps1`: Windows PowerShell 5.1 (built in) or PowerShell 7 (`pwsh`) on Windows, macOS or Linux; CI checks all of them. The script runs with `-ExecutionPolicy Bypass` for that one process only and changes no machine policy.
 - Optional: Git and Git LFS; [`unity-cli`](https://github.com/Unity-Technologies/unity-agent-plugin) so the agent can refresh the Editor, invoke the menu and run tests itself
 
@@ -91,9 +91,7 @@ The skill is built for a **new or nearly empty** project. It changes how your co
   - Scripts left outside `Assets/Scripts/<Layer>/` still compile into `Assembly-CSharp`, and layer assemblies **cannot reference `Assembly-CSharp`** (or `Assembly-CSharp-firstpass` from `Plugins/`). Third-party assets without their own asmdef are invisible to your layered code until you give them one.
   - If a folder such as `Assets/Scripts/UI` already contains scripts, a new asmdef would pull them into that layer and they may stop compiling, so the scaffold stops and writes nothing. For existing projects, follow "Adopting in an existing project" in [`setup-decisions.md`](plugins/unity-project-setup/skills/unity-project-setup/references/setup-decisions.md) instead of running the scaffold blindly.
   - An empty layer produces no DLL until it contains a script. That is normal Unity behaviour.
-- **Apply Defaults changes Editor behaviour project-wide.**
-  - **Input System only** — any code or asset that uses legacy `UnityEngine.Input` or `StandaloneInputModule` throws at runtime. Needs an Editor restart.
-  - **Linear color space** — existing art and UI colors will look different than in Gamma.
+- **No game-specific settings are imposed.** Target platform, screen orientation, input handling (Input System, legacy Input or a plugin), color space and UI framework stay as your project has them. Apply Defaults sets only Force Text, Visible Meta Files and the product/company name.
   - **Fast Enter Play Mode is opt-in.** Domain Reload stays on (Unity's default) unless you choose fast Play Mode. If you do, static fields keep their values between Play sessions; the generated rules show how to reset them, and some third-party assets assume Domain Reload is on.
 - **Git conventions are opinionated.**
   - `.gitattributes` routes binaries through **Git LFS**, so every collaborator needs Git LFS and your host's LFS quota applies. The skill runs `git lfs install --local`, which changes only this repository's config.
@@ -146,7 +144,7 @@ They start as templates. The agent fills in only what it knows (a one-line game 
 
 ### Other details
 
-- **Settings applied through the Editor API.** Force Text, Visible Meta Files, Linear, orientation, Input System only and, if chosen, fast Enter Play Mode are applied by an Editor menu. `ProjectSettings/*.asset` files are never copied, because their format changes between Unity versions.
+- **Settings applied through the Editor API.** Force Text, Visible Meta Files, product/company name and, if chosen, fast Enter Play Mode are applied by an Editor menu; nothing game-specific is touched. `ProjectSettings/*.asset` files are never copied, because their format changes between Unity versions.
 - **Starter code with tests.** A synchronous, allocation-free `EventBus` (subscribing or disposing from a handler is safe; disposal takes effect immediately) with 13 EditMode tests, plus a composition-root skeleton.
 - **`.editorconfig` naming rules** that match the coding guidelines (`_camelCase` fields, `s_` statics, `I` interfaces).
 
@@ -187,7 +185,7 @@ tests/ship-sync.Tests.ps1                ship-to-develop git steps against throw
   - all generated code compiles; scripts placed in a layer folder compile into that layer's assembly (none fall into `Assembly-CSharp`)
   - **Tools > Project Setup > Apply Defaults** runs and every setting is saved to `ProjectSettings/`. Without `-FastPlayMode` the Enter Play Mode settings are left untouched; with it, Domain Reload is turned off
   - the 13 EditMode tests pass through the Unity Test Runner. The no-GC-allocation check on Publish was confirmed to fail when Publish allocates
-  - in a project without the Input System package, Apply Defaults leaves Active Input Handling unchanged and warns
+  - with game-specific settings removed from Apply Defaults: on a fresh project without the Input System package, orientation, Active Input Handling and color space are identical before and after Apply Defaults (only the product/company name changes), and the 13 tests pass
   - forbidden references fail to compile: Core → UnityEngine (`CS0246`) and UI → Gameplay (`CS0234`)
   - re-run for 0.2.2 on a new project that also has URP 17.3.0: with a script in every layer, all eight assemblies build and their package references (TextMeshPro, uGUI, Input System, URP) resolve; Apply Defaults writes all six settings; 13/13 tests pass; a bare `: Editor` inside the `<Prefix>.Editor` namespace fails with `CS0118` and `: UnityEditor.Editor` compiles
 - **Git steps on the generated project (run by the author):**

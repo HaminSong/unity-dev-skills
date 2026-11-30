@@ -39,7 +39,7 @@ try {
     Check (-not (Test-Path -LiteralPath (Join-Path $a "Assets"))) "dry run writes nothing"
 
     # 2. Real run creates the expected tree
-    $r = Invoke-Scaffold @("-ProjectPath", $a, "-Prefix", "Orbit", "-Product", "Orbit Run", "-Orientation", "Landscape")
+    $r = Invoke-Scaffold @("-ProjectPath", $a, "-Prefix", "Orbit", "-Product", "Orbit Run")
     Check ($r.ExitCode -eq 0) "real run exits 0"
     Check ($r.Output -match "27 file\(s\) written") "real run writes 27 files"
     foreach ($d in "Art", "Audio", "Data", "Materials", "Prefabs", "Scenes", "Settings", "Shaders", "ThirdParty") {
@@ -60,7 +60,8 @@ try {
     Check (-not (@($ui.references) -contains "Orbit.Gameplay")) "UI does not reference Gameplay"
     Check (@($ui.references) -contains "Unity.RenderPipelines.Universal.Runtime") "URP detected from manifest"
     $settings = Get-Content -Raw -LiteralPath (Join-Path $a "Assets/Scripts/Editor/ProjectSetup/ApplyProjectSettings.cs")
-    Check ($settings -match 'UIOrientation\.LandscapeLeft' -and $settings -match 'ProductName = "Orbit Run"') "orientation and product filled in"
+    Check ($settings -match 'ProductName = "Orbit Run"') "product filled in"
+    Check ($settings -notmatch 'defaultInterfaceOrientation|activeInputHandler|colorSpace') "Apply Defaults makes no orientation, input or color-space changes"
     Check ($settings -match 'DisableDomainReload = false;') "fast Play Mode off by default"
     $leftover = Get-ChildItem -LiteralPath $a -Recurse -File | Select-String -Pattern '\{\{[A-Z_]+\}\}' -List
     Check (@($leftover).Count -eq 0) "no unfilled placeholders"
@@ -87,10 +88,11 @@ try {
     # 5. Missing packages warn
     $c = New-FakeProject "C" '{"dependencies":{}}'
     $r = Invoke-Scaffold @("-ProjectPath", $c, "-DryRun")
-    Check ($r.Output -match "WARN.*inputsystem" -and $r.Output -match "WARN.*test-framework") "missing packages warn"
+    Check ($r.Output -match "WARN.*test-framework") "missing Test Framework warns"
+    Check ($r.Output -notmatch "WARN.*inputsystem") "missing Input System is not treated as a problem"
 
     # 6. Invalid input is rejected
-    foreach ($bad in @(@("-Prefix", "game"), @("-Skip", "Core"), @("-Orientation", "Diagonal"))) {
+    foreach ($bad in @(@("-Prefix", "game"), @("-Skip", "Core"), @("-Orientation", "Portrait"))) {
         $r = Invoke-Scaffold (@("-ProjectPath", $c, "-DryRun") + $bad)
         Check ($r.ExitCode -ne 0) "rejects $($bad -join ' ')"
     }

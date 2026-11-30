@@ -31,18 +31,16 @@ Work through the steps in order. Steps 2 and 3 are deterministic and scripted; t
 
 Ask only these, in a single round (use a multiple-choice question tool such as `AskUserQuestion` if available). If the user says "just use defaults", use the defaults without asking again.
 
-Along with the questions, tell the user in two or three lines what they are agreeing to:
+Along with the questions, tell the user in two lines what they are agreeing to:
 - The full folder tree and one asmdef per layer are always created, even if empty.
-- Apply Defaults switches to Input System only and Linear color space.
 - `.gitattributes` routes binaries through Git LFS.
 
-If one of these is a problem (legacy `UnityEngine.Input` code, art tuned for Gamma, no LFS), settle it now rather than after the scaffold. Either skip that piece or plan to edit it afterwards.
+The skill makes no game-specific choices. Target platform, screen orientation, input handling (Input System, legacy Input or a plugin), color space and UI framework stay exactly as the project has them. Do not ask about them, and do not change them.
 
 | Setting | Default | Why it matters |
 |---|---|---|
 | Assembly / namespace prefix | `Game` | Becomes every asmdef name (`Game.Core`) and root namespace. Tedious to change later. PascalCase. |
 | Product and company name | Folder name, `DefaultCompany` | Written to Player Settings. |
-| Screen orientation | `Portrait` | `Landscape` for PC/console or landscape mobile; `AutoRotation` if both. |
 | Layers to leave out | None | Only `Data`, `UI` and `Persistence` are optional. See `references/setup-decisions.md` before dropping any — when unsure, keep them. |
 | Render pipeline | Whatever is installed | If URP is in the manifest, Gameplay, UI and Editor reference the URP runtime assemblies. |
 | Fast Enter Play Mode | Off (Unity default) | Opt-in with `-FastPlayMode`: Play starts almost instantly because Domain Reload is skipped, but static fields keep values between Play sessions. Offer it; never turn it on without a yes. |
@@ -54,8 +52,7 @@ The script does everything that must come out the same every time: folders, asmd
 ```powershell
 # Windows (built-in PowerShell 5.1)
 powershell -ExecutionPolicy Bypass -File "<skill dir>/scripts/scaffold.ps1" `
-  -ProjectPath "<project>" -Prefix Game -Product "My Game" -Company "DefaultCompany" `
-  -Orientation Portrait -DryRun
+  -ProjectPath "<project>" -Prefix Game -Product "My Game" -Company "DefaultCompany" -DryRun
 # macOS / Linux (PowerShell 7): same arguments
 pwsh -File "<skill dir>/scripts/scaffold.ps1" -ProjectPath "<project>" -Prefix Game -DryRun
 ```
@@ -68,7 +65,7 @@ Options:
 - `-FastPlayMode` makes Apply Defaults turn Domain Reload off. Pass it only if the user said yes in Step 1.
 - `-Urp false` omits URP references even when URP is installed (default: auto-detect from `Packages/manifest.json`).
 - Existing files are reported as `SKIP` and left untouched. `.meta` files are never written — Unity generates them.
-- `WARN` lines mean a package is missing. Input System and Test Framework matter: the rules mandate Input System, and the test assembly will not compile without Test Framework. Offer to install them (via `unity:unity-package-management` if available) rather than editing `manifest.json` by hand.
+- `WARN` lines mean a package is missing. Test Framework matters: the test assembly will not compile without it. Offer to install it (via `unity:unity-package-management` if available) rather than editing `manifest.json` by hand. Optional packages (Input System, uGUI/TextMeshPro, URP) are referenced only when installed.
 
 What the script lays down:
 
@@ -89,15 +86,14 @@ What the script lays down:
 Settings are applied through the Editor API rather than by copying `ProjectSettings/*.asset`. Those files change format between Unity versions; copying them from another project corrupts settings or is silently ignored.
 
 1. Let Unity compile the new files: focus the Editor, or press Ctrl+R / Cmd+R to refresh. Check the Console has zero errors; the new **Tools** menu appearing is a quick sign the Editor assembly compiled. The `unity` CLI can also recompile a running Editor, but only once the project has the Unity Pipeline package.
-2. Run **Tools > Project Setup > Apply Defaults**. It is idempotent and sets:
-   - Asset Serialization: Force Text; Version Control: Visible Meta Files
-   - Color Space: Linear; product/company name; default orientation
-   - Active Input Handling: Input System only
+2. Run **Tools > Project Setup > Apply Defaults**. It is idempotent and sets only what the workflow needs:
+   - Asset Serialization: Force Text; Version Control: Visible Meta Files (git diffs and merges depend on them)
+   - Product and company name
    - Only with `-FastPlayMode`: Enter Play Mode Options on, Domain Reload off, Scene Reload on. Without it, Enter Play Mode settings are left untouched. The coding rule "reset mutable statics on Play" in `coding-guidelines.md` applies either way, so the project can switch later without new bugs.
-3. Switching Active Input Handling needs an **Editor restart**. Ask the user to restart; do not quit their Editor yourself.
-4. Run the `<Prefix>.Core.Tests` EditMode tests and confirm all 13 pass. Close any open Prefab Mode stage first — a test run can write a stale copy over an open prefab.
+   It never changes orientation, input handling, color space or target platform.
+3. Run the `<Prefix>.Core.Tests` EditMode tests and confirm all 13 pass. Close any open Prefab Mode stage first — a test run can write a stale copy over an open prefab.
 
-If you cannot reach the Editor, list these four items under "still to do" in the report instead of claiming them.
+If you cannot reach the Editor, list these three items under "still to do" in the report instead of claiming them.
 
 ### Step 4 — Git
 
@@ -120,8 +116,8 @@ Templates arrive with placeholders filled but project facts empty. Fill these br
 Keep it short, in this order:
 
 1. **Created** — folder count, asmdef list, docs; existing files that were skipped.
-2. **Chosen values** — prefix, orientation, removed layers; mark which were defaults.
-3. **Verified in Unity** vs. **not yet verified** — compile, Apply Defaults, restart, tests. Never mark something verified because the code looks right.
+2. **Chosen values** — prefix, product/company, removed layers, fast Play Mode; mark which were defaults.
+3. **Verified in Unity** vs. **not yet verified** — compile, Apply Defaults, tests. Never mark something verified because the code looks right.
 4. **Git** — committed or not, current branch.
 
 ## Reference files

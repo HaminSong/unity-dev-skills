@@ -11,8 +11,6 @@
   Product name for Player Settings. Defaults to the project folder name.
 .PARAMETER Company
   Company name for Player Settings.
-.PARAMETER Orientation
-  Portrait | PortraitUpsideDown | Landscape (LandscapeLeft) | LandscapeRight | AutoRotation.
 .PARAMETER Skip
   Optional layers to leave out: Data, UI, Persistence (comma-separated or array).
 .PARAMETER Urp
@@ -30,7 +28,6 @@ param(
     [string]$Prefix = "Game",
     [string]$Product = "",
     [string]$Company = "DefaultCompany",
-    [string]$Orientation = "Portrait",
     [string[]]$Skip = @(),
     [object]$Urp = $null,
     [switch]$FastPlayMode,
@@ -53,15 +50,6 @@ foreach ($v in @($Product, $Company)) {
     if ($v -match '["\\]') { throw "Product/Company cannot contain a double quote or backslash (they go into a C# string): $v" }
 }
 
-$orientationMap = @{
-    "portrait" = "Portrait"; "portraitupsidedown" = "PortraitUpsideDown";
-    "landscape" = "LandscapeLeft"; "landscapeleft" = "LandscapeLeft"; "landscaperight" = "LandscapeRight";
-    "auto" = "AutoRotation"; "autorotation" = "AutoRotation"
-}
-$key = $Orientation.ToLowerInvariant()
-if (-not $orientationMap.ContainsKey($key)) { throw "Unknown orientation: $Orientation (Portrait | Landscape | AutoRotation)" }
-$Orientation = $orientationMap[$key]
-
 $Skip = @($Skip | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $skippable = @("Data", "UI", "Persistence")
 foreach ($s in $Skip) {
@@ -81,7 +69,6 @@ if ($null -eq $Urp -or "$Urp" -eq "") { $useUrp = Has-Package "com.unity.render-
 else { $useUrp = -not (@("false", "0", "no", "off", '$false') -contains "$Urp".Trim().ToLowerInvariant()) }
 
 $warnings = New-Object System.Collections.Generic.List[string]
-if (-not $hasInput) { $warnings.Add("com.unity.inputsystem not in manifest: install Input System (rules require it). Unity.InputSystem references left out.") }
 if (-not $hasUgui) { $warnings.Add("com.unity.ugui not in manifest: uGUI/TextMeshPro references left out.") }
 if (-not $hasTests) { $warnings.Add("com.unity.test-framework not in manifest: install Test Framework or the Core.Tests assembly will not compile.") }
 
@@ -177,7 +164,7 @@ function Write-NewFile([string]$path, [string]$content) {
 
 $today = Get-Date -Format "yyyy-MM-dd"
 function Fill([string]$text) {
-    return $text.Replace("{{PREFIX}}", $Prefix).Replace("{{PRODUCT}}", $Product).Replace("{{COMPANY}}", $Company).Replace("{{ORIENTATION}}", $Orientation).Replace("{{DATE}}", $today).Replace("{{DISABLE_DOMAIN_RELOAD}}", $(if ($FastPlayMode) { "true" } else { "false" }))
+    return $text.Replace("{{PREFIX}}", $Prefix).Replace("{{PRODUCT}}", $Product).Replace("{{COMPANY}}", $Company).Replace("{{DATE}}", $today).Replace("{{DISABLE_DOMAIN_RELOAD}}", $(if ($FastPlayMode) { "true" } else { "false" }))
 }
 
 # Remove table rows / mermaid lines that mention a skipped layer (docs only).
@@ -201,7 +188,7 @@ function Strip-Skipped([string]$text) {
 
 if ($DryRun) { Write-Output "[dry run] nothing is written" }
 Write-Output "Project : $ProjectPath"
-Write-Output "Prefix  : $Prefix   Product: $Product   Company: $Company   Orientation: $Orientation"
+Write-Output "Prefix  : $Prefix   Product: $Product   Company: $Company"
 Write-Output "URP     : $useUrp   Skip: $(if ($Skip.Count) { $Skip -join ', ' } else { '(none)' })   Fast Play Mode: $([bool]$FastPlayMode)"
 Write-Output ""
 
@@ -250,4 +237,4 @@ Copy-Tree (Join-Path $templates "claude") (Join-Path $ProjectPath ".claude") $fa
 Write-Output ""
 Write-Output "Done: $created file(s) $(if ($DryRun) { 'would be written' } else { 'written' }), $skipped skipped (already existed)."
 foreach ($w in $warnings) { Write-Output "WARN   $w" }
-Write-Output "Next   : let Unity compile, then run Tools > Project Setup > Apply Defaults, restart the editor, run EditMode tests."
+Write-Output "Next   : let Unity compile, then run Tools > Project Setup > Apply Defaults and the EditMode tests."
