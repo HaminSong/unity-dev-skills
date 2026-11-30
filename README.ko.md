@@ -94,15 +94,15 @@ Unity 공식 [`unity:new-unity-project`](https://github.com/Unity-Technologies/u
 - **폴더 9개와 레이어별 어셈블리를 항상 만듭니다.** 비어 있어도 만들며, `Data`, `UI`, `Persistence`만 `-Skip`으로 뺄 수 있습니다.
 - **어셈블리가 참조 범위를 바꿉니다.**
   - 레이어 어셈블리는 `Assembly-CSharp`를 참조할 수 없습니다. 따라서 asmdef가 없는 에셋스토어 에셋은 레이어 코드에서 쓸 수 없습니다.
-  - 레이어 폴더(예: `Assets/Scripts/UI`)에 이미 코드가 있으면 스캐폴드가 아무것도 쓰지 않고 멈춥니다. 이미 스크립트가 있는 기존 프로젝트는 스크립트를 무작정 돌리지 말고 [`setup-decisions.md`](plugins/unity-project-setup/skills/unity-project-setup/references/setup-decisions.md)의 도입 절차를 따르세요.
+  - 레이어 폴더(예: `Assets/Scripts/UI`)에 이 스킬이 만들지 않은 코드가 있으면 스캐폴드가 아무것도 쓰지 않고 멈춥니다. asmdef 이름이 이미 같아도 마찬가지입니다. 이런 프로젝트는 **기존 프로젝트 경로**(`-DocsOnly`)를 씁니다. 문서와 규칙 파일만 쓰고 `Assets/` 아래는 건드리지 않으며, 규칙은 "도입됨" 표시와 함께 들어가서 코드와 다를 때는 기존 코드가 우선합니다. 자세한 절차는 [`setup-decisions.md`](plugins/unity-project-setup/skills/unity-project-setup/references/setup-decisions.md)에 있습니다.
 - **Apply Defaults는 최소한만 바꿉니다.**
   - **게임별 설정은 강제하지 않습니다.** 대상 플랫폼, 화면 방향, 입력 방식(Input System, 옛 Input, 플러그인), 색 공간, UI 방식은 프로젝트에 원래 있던 그대로 둡니다. Apply Defaults는 Force Text, Visible Meta Files만 설정하고, 제품·회사 이름은 새로 지정했을 때만 바꿉니다(기존 이름을 유지해 저장 데이터 경로가 바뀌지 않게).
   - **빠른 Play 모드(Domain Reload 끔)는 선택 사항**이며, 기본값은 Unity 기본(켜짐)입니다.
 - **git 규칙은 정해진 방식이 있습니다.**
-  - 협업자 모두 Git LFS가 필요합니다. `git lfs install --local`이라 이 저장소에만 적용됩니다.
+  - 협업자 모두 Git LFS가 필요합니다. `git lfs install --local`이라 이 저장소에만 적용됩니다. 이미 LFS 없이 커밋된 바이너리가 있는 저장소에서는 LFS 줄을 빼고 그 사실을 알려 줍니다(넣으면 그 파일들이 전부 수정됨으로 잡힙니다).
   - 씬과 프리팹은 Unity 스마트 병합(UnityYAMLMerge) 대상입니다. 이 병합 도구는 PC마다 한 번씩 연결해 줘야 합니다(생성되는 `docs/collaboration.md` 2a절).
-  - `main` + `develop` 흐름을 쓰며, `ship-to-develop`은 **push 전에 따로 승인을 받습니다**.
-- **덮어쓰거나 지우지 않습니다.** 이미 있는 파일은 건너뛰고, 실행 전에 무엇이 생길지 먼저 보여 줍니다.
+  - 안정 브랜치(`main`·`master` 등, 저장소에서 읽음) + `develop` 흐름을 쓰며, `ship-to-develop`은 **push 전에 따로 승인을 받습니다**.
+- **덮어쓰거나 지우지 않습니다.** 이미 있는 파일은 건너뛰고, 실행 전에 무엇이 생길지 먼저 보여 줍니다. 건너뛴 파일 때문에 빠지는 것(새 문서를 가리키지 않는 `AGENTS.md`, 줄이 빠진 `.gitignore`)은 무엇이 빠졌는지 알려 줘서 에이전트가 직접 병합하게 합니다.
 
 ## 에이전트가 스스로 일할 수 있게 하는 장치
 
@@ -123,7 +123,7 @@ Unity 공식 [`unity:new-unity-project`](https://github.com/Unity-Technologies/u
 ## 검증 상태 (0.3.0)
 
 - **자동(CI, `main` push와 PR마다):** 두 스크립트를 PowerShell 7(Ubuntu, macOS, Windows)과 Windows PowerShell 5.1에서 실행합니다.
-  - [`tests/scaffold.Tests.ps1`](tests/scaffold.Tests.ps1) 검사 56개: 실행 · 다시 실행 · 레이어 빼기 · 옵션, 경로 끝 구분자, 코드가 이미 있는 레이어 폴더에서 아무것도 쓰지 않고 멈추기 등
+  - [`tests/scaffold.Tests.ps1`](tests/scaffold.Tests.ps1) 검사 88개: 실행 · 다시 실행 · 레이어 빼기 · 옵션, 경로 끝 구분자, 코드가 이미 있는 레이어 폴더에서 아무것도 쓰지 않고 멈추기(같은 이름의 asmdef가 있어도), `-DocsOnly`, LFS 줄 빼기, 안정 브랜치 감지 등
   - [`tests/ship-sync.Tests.ps1`](tests/ship-sync.Tests.ps1) 검사 15개: 남의 커밋 안 된 작업이 있는 임시 저장소에서 `ship-to-develop` git 단계 — 로컬 `develop`이 없는 새 클론, 뒤처지기만 한 `develop` 앞으로 감기(작업 트리 그대로), 양쪽에 커밋이 있을 때 멈춤과 승인 뒤 병합. 0.2.1의 "커밋 전 `git pull --rebase`"가 같은 상황에서 거부되는 것도 확인합니다.
 - **작성자가 직접 실행(Unity 6000.3.28f1, 배치 모드):**
   - 생성된 코드가 컴파일되고, 스크립트가 폴더에 맞는 어셈블리로 들어갑니다.

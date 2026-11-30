@@ -2,11 +2,13 @@
 
 - **Created** {{DATE}}
 - **Purpose** How the code is split into layers, why, and when the structure should grow. What the code actually looks like today (class lists, flows) lives in [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md).
+{{ADOPT}}
+> **Adopted into an existing project ({{DATE}}).** This document came from a template and describes the template's target structure, not this project's code. Where the two differ, the existing code wins until the user decides otherwise: do not restructure toward this document on your own. Rewrite each section to match the project as it is checked.{{ADOPT}}
 
 ## 1. Principles
 
 1. `{{PREFIX}}.Core` is pure C# and never references UnityEngine (`noEngineReferences`). Rules, calculations and decisions live here and are pinned down by EditMode tests.
-2. No global singletons. The composition root (`GameBootstrapper`) creates each service once and injects it where needed.
+2. No global singletons. The composition root ({{COMPOSITION_ROOT}}) creates each service once and injects it where needed.
 3. Visuals, audio and camera effects subscribe to events. Game rules never know about UI or presentation code.
 4. Tunable numbers and content live in ScriptableObject data. Values serialized in scenes override code defaults — check both when changing one.
 

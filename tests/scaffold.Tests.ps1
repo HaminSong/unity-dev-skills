@@ -29,6 +29,15 @@ function Invoke-Scaffold([string[]]$arguments) {
     return @{ Output = $out; ExitCode = $LASTEXITCODE }
 }
 
+# Runs git inside a fake project (identity and line endings pinned so the checks do not depend on the machine's git config).
+function Invoke-GitIn([string]$dir, [string[]]$gitArgs) {
+    $ErrorActionPreference = "Continue"
+    $out = & git -C $dir -c user.name=test -c user.email=test@example.com -c core.autocrlf=false -c init.defaultBranch=master @gitArgs 2>&1 | Out-String
+    return @{ Output = $out; ExitCode = $LASTEXITCODE }
+}
+
+function Read-Text([string]$root, [string]$rel) { return (Get-Content -Raw -LiteralPath (Join-Path $root $rel)) }
+
 $full = '{"dependencies":{"com.unity.inputsystem":"1.20.1","com.unity.ugui":"2.0.0","com.unity.test-framework":"1.6.0","com.unity.render-pipelines.universal":"17.3.0"}}'
 
 try {
@@ -112,6 +121,88 @@ try {
     $r = Invoke-Scaffold @("-ProjectPath", $e)
     Check ($r.ExitCode -ne 0 -and $r.Output -match "already contain code") "refuses a layer folder that already holds code"
     Check (-not (Test-Path -LiteralPath (Join-Path $e "docs")) -and -not (Test-Path -LiteralPath (Join-Path $e "Assets/Scripts/UI/Game.UI.asmdef"))) "nothing written when refused"
+    # 9. A new project gets the new-project wording, and never the adoption notes
+    Check ((Read-Text $a "docs/coding-guidelines.md") -notmatch 'Adopted into an existing project') "new project: no adoption note in coding-guidelines"
+    $mapA = Read-Text $a "docs/ARCHITECTURE_MAP.md"
+    Check ($mapA -match 'IEventBus' -and $mapA -match '`GameBootstrapper`\.') "new project: architecture map lists the starter code"
+    Check ((Read-Text $a ".editorconfig") -match 'dotnet_naming_rule') "new project: .editorconfig carries the naming rules"
+    Check ((Read-Text $a "docs/collaboration.md") -match '`main` and `develop`') "no repository: stable branch defaults to main"
+    Check ((Read-Text $a ".gitattributes") -match '(?m)^\*\.png\s+lfs') "no repository: LFS entries kept"
+
+    # 10. Without -Product the docs still name the game (ProjectSettings first, folder name as a fallback)
+    Check ((Get-Content -LiteralPath (Join-Path $b "docs/README.md"))[2] -match '^B ') "docs index falls back to the folder name"
+    Check ((Get-Content -LiteralPath (Join-Path $b "docs/ARCHITECTURE_MAP.md"))[0] -match '^# B ') "architecture map title falls back to the folder name"
+
+    # 11. A layer asmdef with the same name is not proof of a re-run: code this template did not write still stops the scaffold
+    $f = New-FakeProject "F" $full
+    New-Item -ItemType Directory -Force (Join-Path $f "Assets/Scripts/Core") | Out-Null
+    Set-Content -LiteralPath (Join-Path $f "Assets/Scripts/Core/Game.Core.asmdef") '{ "name": "Game.Core" }'
+    Set-Content -LiteralPath (Join-Path $f "Assets/Scripts/Core/Economy.cs") "namespace Game.Core { public static class Economy { } }"
+    Set-Content -LiteralPath (Join-Path $f "ProjectSettings/ProjectSettings.asset") "PlayerSettings:`n  productName: Village Prototype`n"
+    Set-Content -LiteralPath (Join-Path $f "AGENTS.md") "# house rules"
+    Set-Content -LiteralPath (Join-Path $f ".gitignore") "/[Ll]ibrary/"
+    $r = Invoke-Scaffold @("-ProjectPath", $f)
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "already contain code" -and $r.Output -match "-DocsOnly") "existing code beside a same-named asmdef is refused and points to -DocsOnly"
+    Check (-not (Test-Path -LiteralPath (Join-Path $f "docs")) -and -not (Test-Path -LiteralPath (Join-Path $f "Assets/Scripts/Core/EventBus.cs"))) "nothing written when refused (same-named asmdef)"
+
+    # 12. -DocsOnly: docs and rule files only, marked as adopted, existing files reported for merging
+    $r = Invoke-Scaffold @("-ProjectPath", $f, "-DocsOnly", "-CompositionRoot", "VillageBootstrap")
+    Check ($r.ExitCode -eq 0) "-DocsOnly exits 0"
+    Check (-not (Test-Path -LiteralPath (Join-Path $f "Assets/Scripts/Core/EventBus.cs")) -and -not (Test-Path -LiteralPath (Join-Path $f "Assets/Scripts/UI")) -and -not (Test-Path -LiteralPath (Join-Path $f "Assets/Art"))) "-DocsOnly writes no starter code, asmdefs or asset folders"
+    Check ((Read-Text $f "Assets/Scripts/Core/Game.Core.asmdef").Trim() -eq '{ "name": "Game.Core" }' -and (Read-Text $f "AGENTS.md").Trim() -eq "# house rules") "-DocsOnly leaves existing files unchanged"
+    $guideF = Read-Text $f "docs/coding-guidelines.md"
+    Check ($guideF -match 'Adopted into an existing project' -and $guideF -match 'not adopted') "-DocsOnly marks the coding rules as adopted, not in force"
+    Check ((Read-Text $f "docs/architecture-design.md") -match 'Adopted into an existing project') "-DocsOnly marks the design doc as a target"
+    $mapF = Read-Text $f "docs/ARCHITECTURE_MAP.md"
+    Check ($mapF -match '^# Village Prototype ' -and $mapF -notmatch 'IEventBus' -and $mapF -match '`VillageBootstrap`') "-DocsOnly map: product from ProjectSettings, no starter code listed, given composition root"
+    Check ((Read-Text $f "docs/collaboration.md") -match '`VillageBootstrap`') "-CompositionRoot reaches collaboration.md"
+    Check ((Read-Text $f ".editorconfig") -notmatch 'dotnet_naming') "-DocsOnly leaves the naming rules out of .editorconfig"
+    $leftoverF = Get-ChildItem -LiteralPath $f -Recurse -File | Select-String -Pattern '\{\{[A-Z_]+\}\}' -List
+    Check (@($leftoverF).Count -eq 0) "-DocsOnly leaves no placeholders or mode markers"
+    Check ($r.Output -match 'MERGE\s+AGENTS\.md' -and $r.Output -match 'MERGE\s+\.gitignore.*line\(s\) missing' -and $r.Output -match 'Merge by hand') "existing AGENTS.md and .gitignore are reported for merging"
+    $r = Invoke-Scaffold @("-ProjectPath", $f, "-DocsOnly", "-CompositionRoot", "VillageBootstrap")
+    Check ($r.Output -match "0 file\(s\) written") "-DocsOnly re-run writes nothing"
+
+    $f2 = New-FakeProject "F2" $full
+    $r = Invoke-Scaffold @("-ProjectPath", $f2, "-DocsOnly", "-NamingRules", "on")
+    Check ((Read-Text $f2 ".editorconfig") -match 'dotnet_naming_rule') "-NamingRules on keeps the naming rules with -DocsOnly"
+    Check ((Read-Text $f2 "docs/collaboration.md") -match 'name it here once identified') "-DocsOnly without -CompositionRoot asks for the name"
+    foreach ($bad in @(@("-CompositionRoot", "GameRoot"), @("-Lfs", "maybe"), @("-DocsOnly", "-CompositionRoot", "not a name"))) {
+        $r = Invoke-Scaffold (@("-ProjectPath", $c, "-DryRun") + $bad)
+        Check ($r.ExitCode -ne 0) "rejects $($bad -join ' ')"
+    }
+
+    # 13. Git: binaries already committed without LFS, and a master-only repository
+    $g = New-FakeProject "G" $full
+    New-Item -ItemType Directory -Force (Join-Path $g "Assets") | Out-Null
+    Set-Content -LiteralPath (Join-Path $g "Assets/logo.png") "not really a png"
+    [void](Invoke-GitIn $g @("init", "-q"))
+    [void](Invoke-GitIn $g @("add", "Assets/logo.png"))
+    $commit = Invoke-GitIn $g @("commit", "-q", "-m", "art")
+    Check ($commit.ExitCode -eq 0) "test repository with a committed binary was created"
+    $r = Invoke-Scaffold @("-ProjectPath", $g)
+    $attrG = Read-Text $g ".gitattributes"
+    Check ($r.Output -match "WARN.*LFS" -and $attrG -notmatch '(?m)^\S+\s+lfs\s*$' -and $attrG -notmatch '\[attr\]lfs') "binaries committed without LFS: LFS entries left out, with a warning"
+    Check ($attrG -match 'Git LFS entries omitted: 1 binary' -and $attrG -match 'unityyamlmerge' -and $attrG -notmatch '(?m)^# (Audio|Video|Images)\s*$') ".gitattributes keeps smart merge, says why LFS is missing, leaves no empty sections"
+    Check ((Read-Text $g "docs/collaboration.md") -match '`master` and `develop`' -and (Read-Text $g ".claude/skills/ship-to-develop/SKILL.md") -match 'Do not touch `master`') "master-only repository: docs and ship skill say master"
+
+    $h = New-FakeProject "H" $full
+    New-Item -ItemType Directory -Force (Join-Path $h "Assets") | Out-Null
+    Set-Content -LiteralPath (Join-Path $h "Assets/logo.png") "not really a png"
+    [void](Invoke-GitIn $h @("init", "-q"))
+    [void](Invoke-GitIn $h @("add", "Assets/logo.png"))
+    [void](Invoke-GitIn $h @("commit", "-q", "-m", "art"))
+    $r = Invoke-Scaffold @("-ProjectPath", $h, "-Lfs", "on", "-StableBranch", "trunk")
+    Check ((Read-Text $h ".gitattributes") -match '(?m)^\*\.png\s+lfs') "-Lfs on keeps the LFS entries"
+    Check ((Read-Text $h "docs/collaboration.md") -match '`trunk` and `develop`') "-StableBranch overrides detection"
+
+    $i = New-FakeProject "I" $full
+    Set-Content -LiteralPath (Join-Path $i "notes.txt") "text only"
+    [void](Invoke-GitIn $i @("-c", "init.defaultBranch=main", "init", "-q"))
+    [void](Invoke-GitIn $i @("add", "notes.txt"))
+    [void](Invoke-GitIn $i @("commit", "-q", "-m", "notes"))
+    $r = Invoke-Scaffold @("-ProjectPath", $i, "-DryRun")
+    Check ($r.Output -match "stable branch 'main'" -and $r.Output -match "LFS entries: yes" -and $r.Output -notmatch "WARN.*LFS") "repository without committed binaries keeps LFS and detects main"
 }
 finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

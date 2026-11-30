@@ -5,9 +5,9 @@
 
 ## 1. Branches
 
-- The remote holds only `main` and `develop`. Day-to-day work happens on `develop`.
+- The remote holds only `{{STABLE_BRANCH}}` and `develop`. Day-to-day work happens on `develop`.
 - One task = one branch: **`feat/<short-name>`** (fixes and docs too — the commit title says what kind of change it is).
-- When done, merge into `develop`; the only branch ever pushed is `develop`, and only when the user says so. Task branches are not pushed and are deleted after merging. `main` is updated by the user, for releases.
+- When done, merge into `develop`; the only branch ever pushed is `develop`, and only when the user says so. Task branches are not pushed and are deleted after merging. `{{STABLE_BRANCH}}` is updated by the user, for releases.
 - History-rewriting commands (force push, rebasing pushed commits, `reset --hard`) only when the user explicitly asks.
 
 ## 2. Commits
@@ -50,7 +50,7 @@ For speed, hand off to other agents only work whose files **do not overlap** wit
 - A sub-task **does not run Unity** (the same project cannot be open twice, and a separate worktree rebuilds `Library/` from scratch). It verifies through code and EditMode tests; Play verification happens in the main session after merging.
 - **Main-only files** — sub-tasks do not touch them beyond lines their brief explicitly allows:
   - Scenes (`*.unity`) — scene merge conflicts are practically unresolvable
-  - The composition root (`GameBootstrapper`) and core controllers
+  - The composition root ({{COMPOSITION_ROOT}}) and core controllers
   - Unity-generated data assets (`Assets/Data/*.asset`) — when a new asset is needed, write the Editor menu code that creates it; the main session runs it
   - Decision records (design and progress logs)
 - Sub-tasks do not create `.meta` files (Unity does).

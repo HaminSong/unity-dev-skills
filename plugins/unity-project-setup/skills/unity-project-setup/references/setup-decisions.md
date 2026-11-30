@@ -30,10 +30,16 @@ When in doubt, keep the layer. An empty asmdef costs almost nothing; splitting a
 
 ## Adopting in an existing project
 
-For a project whose scripts already live in `Assembly-CSharp`:
+For a project that already has code, whether it sits in `Assembly-CSharp` or in layer folders of its own:
+
+1. **Docs and rule files first, with `-DocsOnly`.** It writes `AGENTS.md`, `CLAUDE.md`, `docs/`, `.editorconfig`, the git files and `ship-to-develop`, and nothing under `Assets/`. The rules arrive marked as *adopted*: the templates describe a project that started from them, so until a rule has been checked against the code, the code wins. A rule set that contradicts the code is worse than none — the next agent starts "fixing" the project toward it. Go through the Adopted table in `docs/coding-guidelines.md` (SKILL.md Step 5) before treating any rule as in force.
+2. **Merge, never skip silently.** Existing files are not changed. The scaffold lists the ones that leave the setup incomplete (`MERGE` lines); add the pointers and missing lines by hand, and keep the project's own rule wherever the two disagree.
+3. **Git follows the repository.** The stable branch name is read from the repository. LFS entries are left out when binaries are already committed without LFS; moving them into LFS is a history migration the user must ask for.
+4. **Starter code is not added.** `-DocsOnly` writes no `EventBus`, no composition root and no settings menu. A project that wants the event bus copies it from `templates/code/Core/` as a decision of its own, with its tests.
+
+Moving existing scripts into the layers is a separate, later piece of work:
 
 1. **Map before moving.** Show a table assigning every script to a layer and get approval. Do not move files yet.
 2. **One asmdef at a time, Core first.** An asmdef captures everything below its folder at once. Confirm zero compile errors after each one.
 3. **Preserve GUIDs.** Move scripts inside the Unity Editor, or move each `.cs` together with its `.meta`. A changed GUID breaks every scene and prefab reference to that script (Missing Script).
 4. **Break cycles with interfaces.** asmdef references cannot be bidirectional; when two layers need each other, lift the interface into Core.
-5. **Docs and rule files can go in immediately** (`AGENTS.md`, `CLAUDE.md`, `docs/`, `.editorconfig`, `ship-to-develop`). If a file with the same name exists, ask whether to merge rather than skip silently.

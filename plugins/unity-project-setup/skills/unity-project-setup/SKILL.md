@@ -1,6 +1,6 @@
 ---
 name: unity-project-setup
-description: Prepares a new Unity project for development with AI coding agents — layered assembly definitions the compiler enforces, a standard folder tree, Editor-applied project settings, Unity git files, and an AGENTS.md plus docs/ set that agents read first and keep current. Use when the user has just created a Unity project and wants it set up, asks for a folder structure, asmdefs or architecture for a Unity game, or wants a Unity project made ready for AI agents. Not for general coding-style questions. Complements unity:new-unity-project, which creates the project.
+description: Prepares a new Unity project for development with AI coding agents — layered assembly definitions the compiler enforces, a standard folder tree, Editor-applied project settings, Unity git files, and an AGENTS.md plus docs/ set that agents read first and keep current. A project that already has code gets only the docs and rule files, marked as adopted so they do not override what the code does. Use when the user has just created a Unity project and wants it set up, asks for a folder structure, asmdefs or architecture for a Unity game, or wants a Unity project made ready for AI agents. Not for general coding-style questions. Complements unity:new-unity-project, which creates the project.
 ---
 
 # Unity Project Setup
@@ -20,10 +20,10 @@ Work through the steps in order. Steps 2 and 3 are deterministic and scripted; t
 ### Step 0 — Preflight
 
 - Confirm `ProjectSettings/ProjectVersion.txt` exists at the target path. If it does not, this is not a Unity project yet: offer to create one with `unity:new-unity-project` or Unity Hub, then come back.
-- If the project already has scripts, check whether any of the layer folders (`Assets/Scripts/Core`, `Data`, `Gameplay`, `UI`, `Persistence`, `Bootstrap`, `Editor`) already exist.
-  - **None exist:** the scaffold is safe. New asmdefs only capture their own new folders. Existing scripts stay in `Assembly-CSharp`, and keep compiling there, because the layer assemblies are auto-referenced. Tell the user that existing code is not moved. Moving it is a separate, later step: "Adopting in an existing project" in `references/setup-decisions.md`.
-  - **Any exists and holds code or an `.asmdef`:** do not scaffold over it. An asmdef would capture those scripts and can break compilation. The scaffold also checks this itself: it lists the folders and stops without writing anything. Follow the adoption steps instead, and show the user the plan before moving anything.
-- If the repository already has `.gitattributes` or `.gitignore`, the scaffold skips them. Offer to merge in the Unity entries (LFS, UnityYAMLMerge, `Library/`) rather than leaving them silently unchanged.
+- **Decide the path** from the layer folders (`Assets/Scripts/Core`, `Data`, `Gameplay`, `UI`, `Persistence`, `Bootstrap`, `Editor`):
+  - **None holds code** (a new project, or one whose scripts live elsewhere): the full scaffold is safe. New asmdefs only capture their own new folders. Existing scripts stay in `Assembly-CSharp`, and keep compiling there, because the layer assemblies are auto-referenced. Tell the user that existing code is not moved.
+  - **Any holds code this skill did not write:** take the **existing-project path** — `-DocsOnly` in Step 2. This is true even when the folders and asmdef names already match the layout (`Game.Core.asmdef` and so on): matching names do not make the project a re-run, and starter code dropped next to real code duplicates what is there (a second composition root, an unused event bus). The scaffold checks this itself: without `-DocsOnly` it lists the folders, writes nothing and stops. A project this skill set up earlier and that has grown since is an existing project too.
+- **Existing files are never changed**, which can leave the setup incomplete: an `AGENTS.md` that never mentions the new docs, a `.gitignore` without the new lines. The scaffold prints a `MERGE` line for each such file, saying what is missing. Merge them by hand in Step 5; never leave them as they are without telling the user.
 - If the project contains code without its own asmdef outside `Assets/Scripts` (Asset Store packages, `Plugins/`), warn that layer assemblies cannot reference `Assembly-CSharp` or `Assembly-CSharp-firstpass`. Code that needs those assets will only compile after they get an asmdef.
 - If the Unity Editor has this project open, new files trigger a recompile. That is fine, but if it is in Play Mode, wait until it stops — never edit scripts during Play.
 
@@ -44,6 +44,19 @@ The skill makes no game-specific choices. Target platform, screen orientation, i
 | Layers to leave out | None | Only `Data`, `UI` and `Persistence` are optional. See `references/setup-decisions.md` before dropping any — when unsure, keep them. |
 | Fast Enter Play Mode | Off (Unity default) | Opt-in with `-FastPlayMode`: Play starts almost instantly because Domain Reload is skipped, but static fields keep values between Play sessions. Offer it; never turn it on without a yes. |
 
+**Existing-project path: ask these instead.** Layers, fast Play Mode and product names do not apply, because nothing is scaffolded and no settings menu is added. Tell the user what they are agreeing to: only docs and rule files are written; nothing under `Assets/` changes; the new rules arrive marked as *adopted*, meaning the existing code wins wherever the two differ.
+
+| Setting | Default | Why it matters |
+|---|---|---|
+| Assembly / namespace prefix | The prefix the project's asmdefs already use, else `Game` | Only used in the docs' wording here. |
+| Composition root | None | The class that creates and wires the project's services, if it has one. Find it in the code and confirm; pass it as `-CompositionRoot`, and the docs name it instead of `GameBootstrapper`. |
+| Naming rules in `.editorconfig` | Off | Read a few existing files first. Offer `-NamingRules on` only when private fields already use `_camelCase`; otherwise every existing field becomes a warning and agents start mixing two styles. |
+| Language of the new docs | As generated (English) | If the project's own docs are in another language, ask whether to translate the new ones in Step 5. |
+
+Two things are detected rather than asked, on both paths; the dry run's `Git` line shows them, so read it out:
+- **Stable branch:** `main` or `master` (or origin's default branch) is read from the repository and used in the docs. Override with `-StableBranch`.
+- **Git LFS:** if the repository already has binaries committed without LFS, the LFS entries are left out of `.gitattributes` and a `WARN` gives the count. Adding them would make every one of those files show as modified. `-Lfs on` adds them anyway — only when the user wants an LFS migration.
+
 ### Step 2 — Scaffold with `scripts/scaffold.ps1`
 
 The script does everything that must come out the same every time: folders, asmdefs with correct references, template copies and placeholder substitution. Always run a dry run first and show the user what will be written, then run it for real.
@@ -58,12 +71,21 @@ pwsh -File "<skill dir>/scripts/scaffold.ps1" -ProjectPath "<project>" -Prefix G
 
 `-ExecutionPolicy Bypass` applies only to this one process; it lets the unsigned script run without changing the machine's policy. If neither `powershell` nor `pwsh` exists, tell the user PowerShell 7 is needed and stop rather than recreating the script's work by hand.
 
+Existing-project path — same script, docs and rule files only:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "<skill dir>/scripts/scaffold.ps1" `
+  -ProjectPath "<project>" -DocsOnly -CompositionRoot <ClassName> -DryRun   # drop -CompositionRoot if there is none
+```
+
 Options:
 
+- `-DocsOnly` writes `docs/`, `AGENTS.md`, `CLAUDE.md`, `.editorconfig`, the git files and the commit skill, and nothing else: no folders, no asmdefs, no starter code. The generated `coding-guidelines.md` and `architecture-design.md` open with an **Adopted** note that tells agents the existing code wins.
+- `-CompositionRoot`, `-NamingRules on|off`, `-StableBranch <name>`, `-Lfs on|off`: see Step 1.
 - `-Skip "Persistence,UI"` drops optional layers. They are removed from other asmdefs' references and from the tables and diagram in the generated docs. Prose mentions are not rewritten — fix those in Step 5.
 - `-FastPlayMode` makes Apply Defaults turn Domain Reload off. Pass it only if the user said yes in Step 1.
 - `-Urp false` omits URP references even when URP is installed (default: auto-detect from `Packages/manifest.json`).
-- Existing files are reported as `SKIP` and left untouched. `.meta` files are never written — Unity generates them.
+- Existing files are reported as `SKIP` and left untouched. A `MERGE` line under a `SKIP` means the existing file leaves the setup incomplete; the summary repeats them under "Merge by hand". `.meta` files are never written — Unity generates them.
 - `WARN` lines mean a package is missing. Test Framework matters: the test assembly will not compile without it. Offer to install it (via `unity:unity-package-management` if available) rather than editing `manifest.json` by hand. Optional packages (Input System, uGUI/TextMeshPro, URP) are referenced only when installed.
 
 What the script lays down:
@@ -82,6 +104,8 @@ What the script lays down:
 
 ### Step 3 — Apply project settings inside Unity
 
+**Existing-project path: skip this step.** No code or menu was added, so there is nothing to compile or run; go to Step 4.
+
 Settings are applied through the Editor API rather than by copying `ProjectSettings/*.asset`. Those files change format between Unity versions; copying them from another project corrupts settings or is silently ignored.
 
 1. Let Unity compile the new files: focus the Editor, or press Ctrl+R / Cmd+R to refresh. Check the Console has zero errors; the new **Tools** menu appearing is a quick sign the Editor assembly compiled. The `unity` CLI can also recompile a running Editor, but only once the project has the Unity Pipeline package.
@@ -99,7 +123,7 @@ If you cannot reach the Editor, list these items under "still to do" in the repo
 
 ### Step 4 — Git
 
-- **Git LFS:** check `git lfs version`. If it is installed, run `git lfs install --local` — the plain `git lfs install` edits the user's global git config, which this skill must not touch. If it is not installed, tell the user before committing: the generated `.gitattributes` routes binaries through LFS, so either they install Git LFS first, or you remove the `lfs` lines from `.gitattributes`. Otherwise binaries are committed as plain files and later show as modified.
+- **Git LFS:** if the scaffold left the LFS entries out (the `WARN` in Step 2), skip this bullet and tell the user why; do not add them back unless they ask for a migration. Otherwise check `git lfs version`. If it is installed, run `git lfs install --local` — the plain `git lfs install` edits the user's global git config, which this skill must not touch. If it is not installed, tell the user before committing: the generated `.gitattributes` routes binaries through LFS, so either they install Git LFS first, or you remove the `lfs` lines from `.gitattributes`. Otherwise binaries are committed as plain files and later show as modified.
 - **No repository yet:** `git init -b main`. Make the first commit only after the user confirms, **on `main`**: `chore: initial project setup (folders, assemblies, settings, docs, rules)`. Then create and switch to `develop` (`git switch -c develop`), so both branches exist and point at the setup commit.
 - **Existing repository:** do not switch branches or create `develop` on your own. Stage only the files this setup created (and their `.meta` files) — never `git add -A`, the tree may hold other people's work — and commit only after the user confirms. Whether to adopt the `main` + `develop` flow is the user's call.
 - Optionally offer to configure the Unity smart-merge driver for this repository (`git config`, never `--global`), using the installed Editor's `UnityYAMLMerge` path. The exact commands are in the generated `docs/collaboration.md` §2a. Without it, `merge=unityyamlmerge` in `.gitattributes` silently falls back to a plain text merge.
@@ -114,12 +138,20 @@ Templates arrive with placeholders filled but project facts empty. Fill these br
 - `docs/architecture-design.md` §4 "Growth triggers" — one or two triggers this game is likely to hit, if known.
 - Any prose that still mentions a layer removed with `-Skip`.
 
+**Existing-project path — the docs must describe this project, not the template:**
+
+- **Merge every file listed under "Merge by hand".** Add a few lines to the existing `AGENTS.md` and `docs/README.md` that point to the new documents, written in the language those files already use. Add the missing `.gitignore` lines. Do not rewrite the project's existing rules.
+- **Where a new rule contradicts an existing one, the existing one stays.** Typical cases: where decisions are recorded, the branch flow, who may edit shared files. Change the new document to say what the project does, and tell the user which rules you reconciled.
+- **Work through the Adopted table at the top of `docs/coding-guidelines.md`.** For each row, read enough code to say whether the project follows the rule, and write that into the row: `followed`, or `not followed: <what the code does instead>`. List files already over the size limit under `architecture-design.md` §5. Do not change code to make a rule true — that is a proposal for the user (`docs/workflow.md`), not part of setup.
+- `docs/ARCHITECTURE_MAP.md` — if it was written from the template, fill the table and the reference graph from the code. If the project already had one, leave it.
+- Translate the new documents if the user asked for that in Step 1.
+
 ### Step 6 — Report
 
 Keep it short, in this order:
 
 1. **Created** — folder count, asmdef list, docs; existing files that were skipped.
-2. **Chosen values** — prefix, product/company, removed layers, fast Play Mode; mark which were defaults.
+2. **Chosen values** — prefix, product/company, removed layers, fast Play Mode; mark which were defaults. Add what was detected: stable branch, whether LFS entries were left out. On the existing-project path, add which rules the code follows, which it does not, and which files you merged by hand.
 3. **Verified in Unity** vs. **not yet verified** — compile, Apply Defaults, tests. Never mark something verified because the code looks right.
 4. **Git** — committed or not, current branch.
 

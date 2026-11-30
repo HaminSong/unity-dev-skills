@@ -2,6 +2,15 @@
 
 - **Created** {{DATE}}
 - Only the rules you need while writing or reviewing code. Structure and its reasons are in [architecture-design.md](architecture-design.md); branches, commits and parallel work are in [collaboration.md](collaboration.md).
+{{ADOPT}}
+> **Adopted into an existing project ({{DATE}}).** These rules came from a template. Where the existing code does something else, the existing code wins until the user decides otherwise: do not refactor toward these rules on your own, and write new code the way the code around it is written. Check each rule below against the code, record the outcome in the table, and delete a row once the text of its section matches the project.{{ADOPT}}
+>{{ADOPT}}
+> | Rule | Status |{{ADOPT}}
+> |---|---|{{ADOPT}}
+> | Event bus (§1): the template's `IEventBus` was not added to this project | not adopted: keep the project's own way of connecting layers |{{ADOPT}}
+> | Read / write interface split (§1) | not checked |{{ADOPT}}
+> | Naming (§2): `.editorconfig` carries the naming rules only if they were asked for | not checked |{{ADOPT}}
+> | File size limits (§4) | not checked: list files already over the limit in architecture-design §5 |{{ADOPT}}
 
 ## 1. Structure
 
