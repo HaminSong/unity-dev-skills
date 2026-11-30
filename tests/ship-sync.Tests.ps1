@@ -86,6 +86,26 @@ try {
     Check ($mergesAfter -eq $mergesBefore + 2) "earlier merge commit kept; two new merges added"
     Check ((Invoke-Git merge-base --is-ancestor origin/develop develop).ExitCode -eq 0) "develop now contains origin/develop (push would fast-forward)"
     Check ((Get-Content -Raw shared.txt).Trim() -eq "someone else's work in progress") "uncommitted work still untouched"
+    # 4. First time develop is shipped: origin exists, origin/develop does not (step 4 created develop locally)
+    Set-Location $work
+    Invoke-Git init -q --bare first.git | Out-Null
+    Invoke-Git clone -q first.git first | Out-Null
+    Set-Location first
+    Write-File "shared.txt" "base"
+    Invoke-Git add shared.txt | Out-Null; Invoke-Git commit -q -m "chore: setup" | Out-Null
+    Invoke-Git branch -M main | Out-Null
+    Invoke-Git push -q origin main | Out-Null
+    Invoke-Git branch develop | Out-Null                                       # step 4: created locally only
+    Invoke-Git switch -q -c feat/first develop | Out-Null
+    Write-File "task.txt" "task"; Invoke-Git add task.txt | Out-Null; Invoke-Git commit -q -m "feat: first" | Out-Null
+    Invoke-Git fetch -q origin | Out-Null
+    Check ((Invoke-Git show-ref --verify --quiet refs/remotes/origin/develop).ExitCode -ne 0) "first ship: step 5's check finds no origin/develop"
+    Check ((Invoke-Git rev-list --left-right --count "develop...origin/develop").ExitCode -ne 0) "first ship: the comparison would fail, which is why step 5 skips it"
+    Check ((Invoke-Git switch develop).ExitCode -eq 0 -and (Invoke-Git merge --no-edit feat/first).ExitCode -eq 0) "first ship: step 6 merges the task into the local develop"
+    Check ((Invoke-Git push -q -u origin develop).ExitCode -eq 0) "first ship: 'git push -u origin develop' creates develop on the remote"
+    Invoke-Git fetch -q origin | Out-Null
+    $c = Get-Ahead-Behind
+    Check ($c.Local -eq 0 -and $c.Remote -eq 0) "first ship: afterwards the comparison works and reads 0 0"
 }
 finally {
     Set-Location ([IO.Path]::GetTempPath())

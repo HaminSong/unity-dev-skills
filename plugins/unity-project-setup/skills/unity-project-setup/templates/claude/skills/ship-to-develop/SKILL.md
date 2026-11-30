@@ -44,7 +44,8 @@ If any test fails, **do not commit**. Show the failures and stop.
 Sync **after** committing, and without touching the working tree. Before the commit, your task's changes and other people's work in progress are still uncommitted, and `git pull --rebase` refuses to run (`cannot pull with rebase: You have unstaged changes`).
 
 - Check for a remote with `git remote`. **If there is no `origin`**, skip this step and the push in step 6; say so in the report.
-- `git fetch origin`, then compare: `git rev-list --left-right --count develop...origin/develop` prints `<only local> <only remote>`.
+- `git fetch origin`. **If `origin/develop` does not exist yet** (`git show-ref --verify --quiet refs/remotes/origin/develop` exits non-zero — the first time `develop` is shipped, when it was only created locally in step 4), there is nothing to bring in: skip the comparison below and go to step 6, whose push will create the branch on the remote.
+- Otherwise compare: `git rev-list --left-right --count develop...origin/develop` prints `<only local> <only remote>`.
   - `0 0` or `N 0` — nothing to bring in.
   - `0 N` (behind only) — from your task branch, run `git fetch origin develop:develop`. It fast-forwards local `develop` without checking it out, so the working tree is untouched.
   - `N M` (both sides have commits, e.g. an earlier merge is still waiting for push approval) — **stop and ask**. Show `git log --oneline --graph develop...origin/develop`. Do not rebase `develop`: that would flatten the earlier merge commit. With the user's OK, step 6 merges `origin/develop` into `develop` before merging the task branch.
@@ -58,11 +59,12 @@ git checkout develop
 git merge origin/develop
 git merge feat/<name>
 git branch -d feat/<name>
-# only with the user's push approval and an origin remote:
-git push origin develop
+# only with the user's push approval and an origin remote
+# (the first push of develop needs -u, which also creates it on the remote):
+git push -u origin develop
 ```
 
-- Before pushing, confirm with the user unless their request already said "push". Show what will be pushed (`git log --oneline origin/develop..develop`).
+- Before pushing, confirm with the user unless their request already said "push". Show what will be pushed (`git log --oneline origin/develop..develop`; when `origin/develop` does not exist yet, say that this push creates `develop` on the remote and show `git log --oneline develop`).
 - On merge conflicts, do not resolve them alone: show the files and both sides, and mention that `git merge --abort` returns to the previous state.
 - Do not push the task branch. Do not touch `{{STABLE_BRANCH}}`.
 - If `git checkout` is blocked by someone else's changes, do not stash them away — show which files and ask.

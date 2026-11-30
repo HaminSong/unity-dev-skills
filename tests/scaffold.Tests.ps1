@@ -136,7 +136,8 @@ try {
     Check ($mapA -match 'IEventBus' -and $mapA -match '`GameBootstrapper`\.') "new project: architecture map lists the starter code"
     Check ((Read-Text $a ".editorconfig") -match 'dotnet_naming_rule') "new project: .editorconfig carries the naming rules"
     Check ((Read-Text $a "docs/collaboration.md") -match '`main` and `develop`') "no repository: stable branch defaults to main"
-    Check ((Read-Text $a ".gitattributes") -match '(?m)^\*\.png\s+lfs') "no repository: LFS entries kept"
+    Check ((Read-Text $a ".gitattributes") -match '(?m)^\*\.png\s+filter=lfs diff=lfs merge=lfs -text\r?$') "no repository: LFS entries kept"
+    Check ((Read-Text $a ".gitattributes") -notmatch '(?m)^\[attr\]') "git attributes are written out on each pattern, without macros"
 
     # 10. Without -Product the docs still name the game (ProjectSettings first, folder name as a fallback)
     Check ((Read-Text $b "docs/README.md") -match '(?m)^B \S') "docs index falls back to the folder name"
@@ -191,7 +192,7 @@ try {
     Check ($commit.ExitCode -eq 0) "test repository with a committed binary was created"
     $r = Invoke-Scaffold @("-ProjectPath", $g)
     $attrG = Read-Text $g ".gitattributes"
-    Check ($r.Output -match "WARN.*LFS" -and $attrG -notmatch '(?m)^\S+\s+lfs\s*$' -and $attrG -notmatch '\[attr\]lfs') "binaries committed without LFS: LFS entries left out, with a warning"
+    Check ($r.Output -match "WARN.*LFS" -and $attrG -notmatch 'filter=lfs') "binaries committed without LFS: LFS entries left out, with a warning"
     Check ($attrG -match 'Git LFS entries omitted: 1 binary' -and $attrG -match 'unityyamlmerge' -and $attrG -notmatch '(?m)^# (Audio|Video|Images)\s*$') ".gitattributes keeps smart merge, says why LFS is missing, leaves no empty sections"
     Check ((Read-Text $g "docs/collaboration.md") -match '`master` and `develop`' -and (Read-Text $g ".claude/skills/ship-to-develop/SKILL.md") -match 'Do not touch `master`') "master-only repository: docs and ship skill say master"
 
@@ -202,7 +203,7 @@ try {
     [void](Invoke-GitIn $h @("add", "Assets/logo.png"))
     [void](Invoke-GitIn $h @("commit", "-q", "-m", "art"))
     $r = Invoke-Scaffold @("-ProjectPath", $h, "-Lfs", "on", "-StableBranch", "trunk")
-    Check ((Read-Text $h ".gitattributes") -match '(?m)^\*\.png\s+lfs') "-Lfs on keeps the LFS entries"
+    Check ((Read-Text $h ".gitattributes") -match '(?m)^\*\.png\s+filter=lfs') "-Lfs on keeps the LFS entries"
     Check ((Read-Text $h "docs/collaboration.md") -match '`trunk` and `develop`') "-StableBranch overrides detection"
 
     $i = New-FakeProject "I" $full
@@ -413,6 +414,48 @@ try {
     Check ($r.Output -notmatch "check the adopted rules") "a later run does not ask again to check rules that were already written"
     Check ((Read-Text $f2 "AGENTS.md") -match 'had code before these rules were added') "a fresh AGENTS.md on an existing project says the rules are adopted"
     Check ((Read-Text $a "AGENTS.md") -notmatch 'had code before these rules') "a new project's AGENTS.md does not"
+    # 18. Found by a review of 0.4.0, each reproduced first
+    # An assembly is identified by the "name" inside its asmdef, not by the file's name
+    $u1 = New-FakeProject "U1" $full
+    New-Item -ItemType Directory -Force (Join-Path $u1 "Assets/Code") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u1 "Assets/Code/Alternate.asmdef") '{ "name": "Orbit.Core" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $u1, "-Prefix", "Orbit")
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "ERROR\s+An assembly with a layer's name already exists" -and $r.Output -match "Alternate\.asmdef \(assembly name 'Orbit\.Core'\)" -and -not (Test-Path -LiteralPath (Join-Path $u1 "Assets/Scripts"))) "an asmdef that declares a layer's assembly name under another file name is refused"
+    $r = Invoke-Scaffold @("-ProjectPath", $u1, "-Prefix", "Other", "-DryRun")
+    Check ($r.ExitCode -eq 0) "the same asmdef does not block another prefix"
+    $u2 = New-FakeProject "U2" $full
+    New-Item -ItemType Directory -Force (Join-Path $u2 "Packages/com.example.kit/Runtime") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u2 "Packages/com.example.kit/Runtime/Kit.asmdef") '{ "name": "Game.Gameplay" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $u2, "-DryRun")
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "Kit\.asmdef \(assembly name 'Game\.Gameplay'\)") "an embedded package that declares a layer's assembly name is refused"
+
+    # A Unity project in a subfolder of the repository: the attributes must take effect there, as git itself reports
+    $nestedRepo = Join-Path $work "NestedRepo"
+    $nested = Join-Path $nestedRepo "Game"
+    New-Item -ItemType Directory -Force (Join-Path $nested "ProjectSettings"), (Join-Path $nested "Packages"), (Join-Path $nested "Assets") | Out-Null
+    Set-Content -LiteralPath (Join-Path $nested "ProjectSettings/ProjectVersion.txt") "m_EditorVersion: 6000.3.0f1"
+    Set-Content -LiteralPath (Join-Path $nested "Packages/manifest.json") $full
+    [void](Invoke-GitIn $nestedRepo @("init", "-q"))
+    $r = Invoke-Scaffold @("-ProjectPath", $nested)
+    Check ($r.ExitCode -eq 0 -and $r.Output -match "project in the repository subfolder Game") "a project below the top of the repository is reported as such"
+    Set-Content -LiteralPath (Join-Path $nested "Assets/image.png") "not really a png"
+    Set-Content -LiteralPath (Join-Path $nested "Assets/Main.unity") "%YAML 1.1"
+    $attrs = (Invoke-GitIn $nestedRepo @("check-attr", "filter", "merge", "eol", "--", "Game/Assets/image.png", "Game/Assets/Main.unity", "Game/Assets/Scripts/Core/Game.Core.asmdef")).Output
+    Check ($attrs -match "image\.png: filter: lfs" -and $attrs -notmatch "not allowed") "in a subfolder project, git routes a PNG through LFS (check-attr), with no rejected macros"
+    Check ($attrs -match "Main\.unity: merge: unityyamlmerge" -and $attrs -match "Game\.Core\.asmdef: eol: lf") "in a subfolder project, smart merge and line endings take effect too"
+    $rootAttrs = (Invoke-GitIn $l @("check-attr", "filter", "merge", "--", "Assets/image.png", "Assets/Main.unity")).Output
+    [void](Invoke-Scaffold @("-ProjectPath", $l))
+    $rootAttrs = (Invoke-GitIn $l @("check-attr", "filter", "merge", "--", "Assets/image.png", "Assets/Main.unity")).Output
+    Check ($rootAttrs -match "image\.png: filter: lfs" -and $rootAttrs -match "Main\.unity: merge: unityyamlmerge") "at the top of a repository the same file takes effect as well"
+
+    # An existing .gitattributes with macros below the top of the repository does nothing, and that is said
+    $nested2 = Join-Path $nestedRepo "Other"
+    New-Item -ItemType Directory -Force (Join-Path $nested2 "ProjectSettings"), (Join-Path $nested2 "Packages") | Out-Null
+    Set-Content -LiteralPath (Join-Path $nested2 "ProjectSettings/ProjectVersion.txt") "m_EditorVersion: 6000.3.0f1"
+    Set-Content -LiteralPath (Join-Path $nested2 "Packages/manifest.json") $full
+    Set-Content -LiteralPath (Join-Path $nested2 ".gitattributes") "[attr]lfs filter=lfs diff=lfs merge=lfs -text`n[attr]unity-yaml merge=unityyamlmerge eol=lf`n*.png lfs`n*.unity unity-yaml"
+    $r = Invoke-Scaffold @("-ProjectPath", $nested2, "-DryRun")
+    Check ($r.Output -match "MERGE\s+\.gitattributes defines \[attr\] macros, which git ignores below the top of the repository") "an existing macro-based .gitattributes in a subfolder project is called out"
 }
 finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
