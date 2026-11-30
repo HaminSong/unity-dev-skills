@@ -38,7 +38,7 @@ Read the path off the output:
 |---|---|---|
 | `Mode : full scaffold` | New, or its scripts live outside the layer folders | **New-project path.** If the `Scripts` line counts scripts that are the project's own code (it leaves out third-party and sample folders; look at the folders it names), add `-Adopted`: the layers and starter code are still written, but the rule docs arrive marked as *adopted* and the naming rules stay out of `.editorconfig`. Existing scripts are not moved; they stay in `Assembly-CSharp`. |
 | `ERROR  Layer folder(s) already contain code …` | An existing project with code in `Assets/Scripts/Core`, `Gameplay`, `UI` … | **Existing-project path:** `-DocsOnly`. Here the `ERROR` is the expected answer, not a failure. It holds even when the folders and asmdef names already match the layout (`Game.Core.asmdef` and so on): starter code dropped next to real code duplicates what is there. The refusal prints nothing else, so run the dry run once more with `-DocsOnly` to get the facts below. (A project set up with `-DocsOnly` before answers the same way; `-DocsOnly` then only adds what is missing.) Read "Adopting in an existing project" in `references/setup-decisions.md` before going on. |
-| `Mode : re-run on a project this skill set up earlier …` | Set up by this skill before and grown since | **Re-run.** Only docs or rule files that are missing get written; asmdefs and code are left alone. Skip Steps 1 and 3. |
+| `Mode : re-run on a project this skill set up earlier …` | Set up by this skill before and grown since | **Re-run.** Only docs or rule files that are missing get written; asmdefs and code are left alone. Skip Steps 1 and 3. If the rule docs were adopted the first time, the scaffold finds that in them (the `Mode` line says `rule docs adopted earlier`) and writes restored documents as adopted too; there is no need to pass `-Adopted` again. |
 
 The same output carries three more facts. Use them; do not ask the user for them:
 
@@ -142,7 +142,7 @@ Settings are applied through the Editor API rather than by copying `ProjectSetti
    - Only with `-FastPlayMode`: Enter Play Mode Options on, Domain Reload off, Scene Reload on. Without it, Enter Play Mode settings are left untouched. The coding rule "reset mutable statics on Play" in `coding-guidelines.md` applies either way, so the project can switch later without new bugs.
    It never changes orientation, input handling, color space or target platform.
 3. **File > Save Project.** Settings are written to `ProjectSettings/` only when Unity saves; until then they live in memory.
-4. Run the `<Prefix>.Core.Tests` EditMode tests and confirm all 13 pass (if Test Framework was missing, install it and re-run the scaffold first). Close any open Prefab Mode stage first — a test run can write a stale copy over an open prefab.
+4. Run the `<Prefix>.Core.Tests` EditMode tests and confirm all 13 pass, along with any tests the project already had (if Test Framework was missing, install it and re-run the scaffold first). Close any open Prefab Mode stage first — a test run can write a stale copy over an open prefab.
 
 **Editor not running** — batch mode does the same four things without a window. Use the Editor version named in `ProjectSettings/ProjectVersion.txt` (Unity Hub installs it at `C:\Program Files\Unity\Hub\Editor\<version>\Editor\Unity.exe`, or `/Applications/Unity/Hub/Editor/<version>/Unity.app/Contents/MacOS/Unity`):
 
@@ -154,7 +154,7 @@ Unity -batchmode -projectPath "<project>" -runTests -testPlatform EditMode -test
 ```
 
 - Wait for the Unity process itself to exit (in PowerShell: `$p = Start-Process … -PassThru; $p.WaitForExit()` — `Start-Process -Wait` can hang on helper processes Unity leaves behind). The first import of a new project takes a few minutes.
-- Success is: exit code 0; no `error CS` line in the log (other lines containing "error", such as licensing noise, do not count); four `[ProjectSetup]` lines from Apply Defaults; `result="Passed"` with `total="13"` in the results file.
+- Success is: exit code 0; no `error CS` line in the log (other lines containing "error", such as licensing noise, do not count); four `[ProjectSetup]` lines from Apply Defaults; `result="Passed"` in the results file, with the 13 `EventBusTests` among the passed tests (`total` is 13 on a new project, more when the project already had tests of its own, as with `-Adopted`).
 - Use a separate log file for each run and keep log and result files outside the project.
 
 The render pipeline is detected, not asked: if URP is installed, Gameplay, UI and Editor reference the URP runtime assemblies. HDRP or a custom pipeline gets no pipeline references; add them to the layers that need them.
@@ -181,7 +181,7 @@ Templates arrive with placeholders filled but project facts empty. Leave a secti
 - **Fill the Adopted table at the top of `docs/coding-guidelines.md`.** For each row read enough code to say what the project does, and write it into the row: `followed`, `partly: <where not>`, `not followed: <what the code does instead>`, or `does not apply yet`. Add a row for any other rule in that document the code does differently. Keep the table — it is the record. Files over 400 lines go under `architecture-design.md` §5 with "predates these rules" as the reason; the clean-up condition is the user's to set.
 - **Correct statements that are false for this project** in `architecture-design.md` (the layer table, the diagram, the principles) and in `coding-guidelines.md`: fix tables and diagrams outright, and for a rule the code does not follow keep the rule's sentence and add "In this project: …" after it. What you have not checked stays under the Adopted note. Record only what you saw: a suspected problem you could not verify (for example, whether something compiles) goes in the report as unverified, not into the docs as fact.
 - `docs/ARCHITECTURE_MAP.md` — on the existing-project path, if it was written from the template, fill the table and draw the reference graph from the asmdefs. If the project already had one, leave it.
-- Translate the new documents if Step 1 settled on another language: everything under `docs/` and the body of the `ship-to-develop` skill. Keep the first line of each document (an HTML comment that says the file came from this skill — a later run uses it to recognise the file), and keep `CLAUDE.md` and the skill's `name` as they are.
+- Translate the new documents if Step 1 settled on another language: everything under `docs/` and the body of the `ship-to-develop` skill. Keep the HTML comment lines at the top of each document untranslated (one says the file came from this skill, and in adopted documents a second says the rules are adopted — a later run uses them to recognise the file and to keep restored documents adopted), and keep `CLAUDE.md` and the skill's `name` as they are.
 
 ### Step 5 — Git
 

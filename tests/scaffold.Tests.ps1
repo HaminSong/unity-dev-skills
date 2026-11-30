@@ -269,11 +269,21 @@ try {
     $leftoverO = Get-ChildItem -LiteralPath $o -Recurse -File | Select-String -Pattern '\{\{[A-Z_]+\}\}' -List
     Check (@($leftoverO).Count -eq 0) "-Adopted leaves no placeholders or mode markers"
 
+    Check ((Get-Content -LiteralPath (Join-Path $o "docs/architecture-design.md") -TotalCount 2)[1] -match '^<!-- Adopted into an existing project') "adopted rule docs carry the adoption comment under the provenance line"
+
     Set-Content -LiteralPath (Join-Path $o "Assets/Scripts/Gameplay/Player.cs") "namespace Game.Gameplay { public class Player { } }"
-    Remove-Item -LiteralPath (Join-Path $o "docs/workflow.md"), (Join-Path $o "Assets/Scripts/Bootstrap/GameBootstrapper.cs")
+    # The docs as Step 4 may leave them: architecture-design translated (only its two HTML comments kept) and AGENTS.md merged into the
+    # team's own words. Then a rule doc and .editorconfig go missing; the re-run is started without -Adopted, as SKILL.md says.
+    $designTop = @(Get-Content -LiteralPath (Join-Path $o "docs/architecture-design.md") -TotalCount 2)
+    Set-Content -LiteralPath (Join-Path $o "docs/architecture-design.md") ($designTop + @("# Architekturentwurf", "", "> **In ein bestehendes Projekt uebernommen.**"))
+    Set-Content -LiteralPath (Join-Path $o "AGENTS.md") "# Agents`n`nRead docs/README.md first."
+    Remove-Item -LiteralPath (Join-Path $o "docs/workflow.md"), (Join-Path $o "docs/coding-guidelines.md"), (Join-Path $o ".editorconfig"), (Join-Path $o "Assets/Scripts/Bootstrap/GameBootstrapper.cs")
     $r = Invoke-Scaffold @("-ProjectPath", $o)
-    Check ($r.ExitCode -eq 0 -and $r.Output -match "Mode\s+: re-run on a project this skill set up earlier" -and $r.Output -match "1 file\(s\) written") "a project set up earlier and grown since is a re-run, not a refusal"
+    Check ($r.ExitCode -eq 0 -and $r.Output -match "Mode\s+: re-run on a project this skill set up earlier" -and $r.Output -match "3 file\(s\) written") "a project set up earlier and grown since is a re-run, not a refusal"
     Check ((Test-Path -LiteralPath (Join-Path $o "docs/workflow.md")) -and -not (Test-Path -LiteralPath (Join-Path $o "Assets/Scripts/Bootstrap/GameBootstrapper.cs"))) "the re-run restores a missing doc and does not bring back deleted starter code"
+    $guideO2 = Read-Text $o "docs/coding-guidelines.md"
+    Check ($r.Output -match "rule docs adopted earlier \(found in docs/architecture-design\.md\)" -and $guideO2 -match 'Adopted into an existing project' -and $guideO2 -match 'was added by the setup, but the existing code does not use it') "a re-run without -Adopted finds the adoption in a translated doc and restores the rules as adopted"
+    Check ((Read-Text $o ".editorconfig") -notmatch 'dotnet_naming') "a re-run of an adopted project restores .editorconfig without the naming rules"
 
     $q = New-FakeProject "Q" $full
     New-Item -ItemType Directory -Force (Join-Path $q "Assets/Scripts/Core") | Out-Null

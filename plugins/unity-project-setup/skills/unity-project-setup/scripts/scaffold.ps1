@@ -24,7 +24,8 @@
   The docs are marked as adopted, so their rules do not override what the existing code does.
 .PARAMETER Adopted
   Full scaffold on a project that already has its own scripts outside the layer folders: the rule docs are marked as adopted
-  (existing code wins where the two differ) and the naming rules stay out of .editorconfig. Implied by -DocsOnly.
+  (existing code wins where the two differ) and the naming rules stay out of .editorconfig. Implied by -DocsOnly, and by rule docs
+  an earlier run wrote as adopted.
 .PARAMETER CompositionRoot
   With -DocsOnly: the class name of the project's existing composition root, used in the docs instead of GameBootstrapper.
 .PARAMETER StableBranch
@@ -132,6 +133,23 @@ $Skip = @($Skip | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() 
 $skippable = @("Data", "UI", "Persistence")
 foreach ($s in $Skip) {
     if ($skippable -notcontains $s) { Stop-Scaffold "Cannot skip layer '$s'. Skippable: $($skippable -join ', ')" }
+}
+
+# Rule docs written as adopted (-DocsOnly or -Adopted) stay adopted on later runs, where the flag is usually not passed again:
+# a document restored then must not lose the adopted note, and .editorconfig must not gain naming rules the code does not follow.
+# The HTML comment at the top of the adopted docs survives translation; the English note and the AGENTS.md line may not.
+$adoptedFrom = ""
+if (-not $DocsOnly -and -not $Adopted) {
+    $adoptionProbes = @(
+        @("docs/coding-guidelines.md", 'Adopted into an existing project'),
+        @("docs/architecture-design.md", 'Adopted into an existing project'),
+        @("AGENTS.md", 'had code before these rules were added')
+    )
+    foreach ($probe in $adoptionProbes) {
+        $probePath = Join-Path $ProjectPath $probe[0]
+        if ((Test-Path -LiteralPath $probePath -PathType Leaf) -and ([IO.File]::ReadAllText($probePath) -match $probe[1])) { $adoptedFrom = $probe[0]; break }
+    }
+    if ($adoptedFrom) { $Adopted = [switch]$true }
 }
 
 # ---------- packages ----------
@@ -316,10 +334,8 @@ if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
     if ($outside -gt 0) {
         $top = @($byFolder.GetEnumerator() | Sort-Object -Property Value -Descending | Select-Object -First 3 | ForEach-Object { "$($_.Key): $($_.Value)" }) -join ", "
         $outsideLine = "$outside outside the layer folders ($top)"
-        # Not on a later run of a project whose rule docs already carry the adopted note.
-        $guidelines = Join-Path $ProjectPath "docs/coding-guidelines.md"
-        $alreadyAdopted = (Test-Path -LiteralPath $guidelines -PathType Leaf) -and ([IO.File]::ReadAllText($guidelines) -match 'Adopted into an existing project')
-        if (-not $rulesAdopted -and -not $alreadyAdopted) {
+        # Not when the rule docs are adopted already (passed now, or detected from an earlier run).
+        if (-not $rulesAdopted) {
             $warnings.Add("$outside script(s) already exist outside the layer folders ($top). If they are this project's own code, run with -Adopted: the rule docs are then marked as adopted (existing code wins where they differ) and the naming rules stay out of .editorconfig. Ignore this for third-party or sample code.")
         }
     }
@@ -741,6 +757,7 @@ $modeLabel = if ($DocsOnly) { "docs only (existing project: no folders, asmdefs 
     elseif ($grown) { "re-run on a project this skill set up earlier (only missing docs and rule files are written; asmdefs and starter code are left as they are)" }
     elseif ($Adopted) { "full scaffold beside existing code (rule docs marked as adopted)" }
     else { "full scaffold" }
+if ($adoptedFrom) { $modeLabel += "; rule docs adopted earlier (found in $adoptedFrom), so documents written now are marked as adopted too" }
 Write-Output "Mode    : $modeLabel"
 $productLabel = if ($Product) { $Product } else { "(keep current: $productDisplay)" }
 $companyLabel = if ($Company) { $Company } elseif ($currentCompany) { "(keep current: $currentCompany)" } else { "(keep current)" }

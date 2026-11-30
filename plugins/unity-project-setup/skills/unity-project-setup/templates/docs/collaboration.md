@@ -30,9 +30,9 @@
 - `.claude/skills/ship-to-develop/SKILL.md` performs exactly this sequence when the user asks to ship or merge a task. Pushing always needs the user's explicit OK. Agents that do not load Claude skills can follow the same file as a checklist.
 - Pushing to the remote happens only when the user says so.
 
-## 2a. Smart merge for scenes and prefabs (once per machine)
+## 2a. Smart merge for scenes and prefabs (once per clone)
 
-`.gitattributes` marks Unity YAML files (`*.unity`, `*.prefab`, `*.asset`, …) with `merge=unityyamlmerge`. Git only uses Unity's smart merge tool if each machine defines that driver; otherwise it silently falls back to a plain text merge. Point it at the installed Editor (adjust the version and path):
+`.gitattributes` marks Unity YAML files (`*.unity`, `*.prefab`, `*.asset`, …) with `merge=unityyamlmerge`. Git only uses Unity's smart merge tool if the driver is defined in the clone doing the merge; otherwise it silently falls back to a plain text merge. The commands below write to this clone's `.git/config`, so run them again in every new clone; worktrees share their clone's config (adjust the version and path to the installed Editor):
 
 ```bash
 git config merge.unityyamlmerge.name "Unity SmartMerge (UnityYAMLMerge)"

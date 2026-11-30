@@ -1,4 +1,5 @@
 <!-- Written by the unity-project-setup skill. Keep this line: a later run uses it to recognise the file. -->
+<!-- Adopted into an existing project: the existing code wins where it differs from these rules. Keep this line: a later run uses it to keep restored documents adopted. -->{{EXISTING}}
 # Architecture design
 
 - **Created** {{DATE}}
