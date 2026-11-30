@@ -62,7 +62,7 @@ Grow the structure when it is needed, not before. Write the triggers down in adv
 
 - When the composition root grows with service, world and UI wiring (around 500 lines), split it into installers.
 - When progress flags start conflicting with each other, introduce an explicit state object inside that Director.
-- When effect ordering gets complex (buffs, upgrades and equipment stacking), introduce a modifier stack.
+- When modifiers to the same value start stacking (for example buffs, upgrades and equipment), introduce a modifier stack.
 - (Add the triggers this game is likely to hit)
 
 ## 5. Technical debt

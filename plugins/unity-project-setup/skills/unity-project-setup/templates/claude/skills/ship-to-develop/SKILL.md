@@ -12,8 +12,8 @@ Asking for this skill approves committing and merging into the local `develop`. 
 - Run `git status --short` to see what changed.
 - Stage **only the files you changed during this task (this conversation)**. Never `git add -A` or `git add .`.
 - The working tree usually contains changes from the user or other agents. Unless the task is about them, **do not stage**:
-  - `Packages/`, font assets, `Assets/ThirdParty/`
-  - `.claude/`, temporary captures, scratch files, verification GIFs
+  - `Packages/`, `Assets/ThirdParty/`, binary assets you did not set out to change (fonts, textures, audio)
+  - `.claude/`, temporary captures and recordings, scratch files
 - If you are unsure whether you changed a file, list it and ask. If a file you changed also contains someone else's edits (check with `git diff`), ask.
 - For every new `.cs` file, stage its `.meta` too.
 

@@ -107,17 +107,6 @@ InitTestScene*.unity*
 # Auto-generated scenes by play mode tests
 /[Aa]ssets/[Ii]nit[Tt]est[Ss]cene*.unity*
 
-# Personal testing scratch folder (not for version control)
-/[Aa]ssets/_For Testing/
-/[Aa]ssets/_For Testing.meta
-
-# Original asset archives (extracted into Assets/ThirdParty) - local only
-/_assets_source/
-
-# Python bytecode caches
-__pycache__/
-*.pyc
-
 # Agent local-only settings (per-session paths, personal permissions)
 /.claude/launch.json
 /.claude/settings.local.json

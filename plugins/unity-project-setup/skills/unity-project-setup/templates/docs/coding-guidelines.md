@@ -44,7 +44,7 @@
   private static void ResetStatics() { s_instance = null; }
   ```
 - **Never change ScriptableObject values from code during Play.** The change survives in the asset after Play stops. Experiment on an `Instantiate`d copy.
-- When a value must be forced without side effects, do not call an event-raising wrapper (`Heal()`) every frame; use a silent assignment (`Refill()`).
+- When a value must be forced without side effects, do not call a wrapper that raises an event every frame; give the class a separate silent setter for that case.
 
 ## 4. File size
 
