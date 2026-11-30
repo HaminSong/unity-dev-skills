@@ -2,7 +2,7 @@
 
 [![scaffold CI](https://github.com/HaminSong/unity-dev-skills/actions/workflows/scaffold.yml/badge.svg)](https://github.com/HaminSong/unity-dev-skills/actions/workflows/scaffold.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.2.2-orange.svg)](https://github.com/HaminSong/unity-dev-skills/releases)
+[![Version](https://img.shields.io/badge/version-0.3.0-orange.svg)](https://github.com/HaminSong/unity-dev-skills/releases)
 [![Unity 6](https://img.shields.io/badge/Unity-6-black.svg?logo=unity)](https://unity.com)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757.svg)](https://docs.claude.com/en/docs/claude-code/plugins)
 
@@ -176,7 +176,7 @@ tests/ship-sync.Tests.ps1                ship-to-develop git steps against throw
 .github/workflows/scaffold.yml           CI: the checks on Ubuntu, macOS and Windows
 ```
 
-## Verification status (0.2.2)
+## Verification status (0.3.0)
 
 - **Automated (CI on every push to `main` and every pull request):** two scripts run on PowerShell 7 (Ubuntu, macOS, Windows) and Windows PowerShell 5.1.
   - [`tests/scaffold.Tests.ps1`](tests/scaffold.Tests.ps1), 56 checks: dry run and real run, then a re-run that skips everything; folders, asmdefs and reference rules; layer removal, URP off and fast Play Mode; missing-package warnings, invalid input and a non-Unity folder; a trailing path separator; refusing a layer folder that already holds code, with nothing written

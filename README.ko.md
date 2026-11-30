@@ -2,7 +2,7 @@
 
 [![scaffold CI](https://github.com/HaminSong/unity-dev-skills/actions/workflows/scaffold.yml/badge.svg)](https://github.com/HaminSong/unity-dev-skills/actions/workflows/scaffold.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.2.2-orange.svg)](https://github.com/HaminSong/unity-dev-skills/releases)
+[![Version](https://img.shields.io/badge/version-0.3.0-orange.svg)](https://github.com/HaminSong/unity-dev-skills/releases)
 [![Unity 6](https://img.shields.io/badge/Unity-6-black.svg?logo=unity)](https://unity.com)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757.svg)](https://docs.claude.com/en/docs/claude-code/plugins)
 
@@ -120,7 +120,7 @@ Unity 공식 [`unity:new-unity-project`](https://github.com/Unity-Technologies/u
 
 **이 스킬이 하지 않는 것:** 이 스킬만으로 에이전트가 알아서 다 하게 되지는 않습니다. 무엇을 만들지 정하고, 검토하고, `main`에 반영하는 것은 사람이 합니다.
 
-## 검증 상태 (0.2.2)
+## 검증 상태 (0.3.0)
 
 - **자동(CI, `main` push와 PR마다):** 두 스크립트를 PowerShell 7(Ubuntu, macOS, Windows)과 Windows PowerShell 5.1에서 실행합니다.
   - [`tests/scaffold.Tests.ps1`](tests/scaffold.Tests.ps1) 검사 56개: 실행 · 다시 실행 · 레이어 빼기 · 옵션, 경로 끝 구분자, 코드가 이미 있는 레이어 폴더에서 아무것도 쓰지 않고 멈추기 등
