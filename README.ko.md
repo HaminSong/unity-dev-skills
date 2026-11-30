@@ -2,7 +2,7 @@
 
 [![scaffold CI](https://github.com/HaminSong/unity-dev-skills/actions/workflows/scaffold.yml/badge.svg)](https://github.com/HaminSong/unity-dev-skills/actions/workflows/scaffold.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.3.0-orange.svg)](https://github.com/HaminSong/unity-dev-skills/releases)
+[![Version](https://img.shields.io/badge/version-0.4.0-orange.svg)](https://github.com/HaminSong/unity-dev-skills/releases)
 [![Unity 6](https://img.shields.io/badge/Unity-6-black.svg?logo=unity)](https://unity.com)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757.svg)](https://docs.claude.com/en/docs/claude-code/plugins)
 
@@ -120,7 +120,7 @@ Unity 공식 [`unity:new-unity-project`](https://github.com/Unity-Technologies/u
 
 **이 스킬이 하지 않는 것:** 이 스킬만으로 에이전트가 알아서 다 하게 되지는 않습니다. 무엇을 만들지 정하고, 검토하고, `main`에 반영하는 것은 사람이 합니다.
 
-## 검증 상태 (0.3.0)
+## 검증 상태 (0.4.0)
 
 - **자동(CI, `main` push와 PR마다):** 두 스크립트를 PowerShell 7(Ubuntu, macOS, Windows)과 Windows PowerShell 5.1에서 실행합니다.
   - [`tests/scaffold.Tests.ps1`](tests/scaffold.Tests.ps1) 검사 142개: 실행 · 다시 실행 · 레이어 빼기 · 옵션, 경로 끝 구분자, 코드가 이미 있는 레이어 폴더에서 아무것도 쓰지 않고 멈추기(같은 이름의 asmdef가 있어도), Unity가 만든 `.meta`가 있는 상태의 재실행, `-DocsOnly`, LFS 줄 빼기, 안정 브랜치 감지, Test Framework 없는 프로젝트 등
@@ -139,7 +139,15 @@ Unity 공식 [`unity:new-unity-project`](https://github.com/Unity-Technologies/u
   - Test Runner에서 13/13 통과했습니다.
   - `CS0234` 위반이 Console에 떴습니다(위 GIF).
   - `ship-to-develop`을 따라 커밋했습니다. 작업 중이던 파일은 담지 않고, `feat/` 브랜치에서 커밋해 `develop`에 병합한 뒤, **push 전에 멈추고 승인을 요청**했습니다.
+- **0.4.0, 작성자 PC에서 코딩 에이전트가 실행**(Unity 6000.3.10f1, 따로 적지 않으면 배치 모드):
+  - 새 프로젝트: 파일 27개 생성, 컴파일 통과, Apply Defaults 실행 후 설정(새 제품 이름, 빠른 Play 모드)이 배치 실행 종료 시 디스크에 기록됨, EditMode 테스트 13/13, Unity가 `.meta`를 만든 뒤 다시 실행하면 27개 모두 건너뜀. Unity 6000.6.3f1에서도 13/13.
+  - Test Framework가 없는 프로젝트도 컴파일됩니다(테스트 어셈블리는 쓰지 않음). 패키지를 설치하고 다시 실행하면 테스트 파일 2개가 추가되고 13/13 통과합니다.
+  - 레이어 밖에 스크립트가 있는 프로젝트의 `-Adopted`, 다른 접두사 + 선택 레이어 3개 제외 + 한글 제품 이름: 컴파일과 13/13 통과.
+  - 기존 프로젝트(레이어 폴더에 스크립트 27개와 같은 이름의 asmdef, LFS 없이 커밋된 바이너리 248개, `master` + `develop`)를 새로 클론: 기본 실행은 아무것도 쓰지 않고 거부, `-DocsOnly`는 파일 11개를 쓰되 `Assets/` 아래와 기존 추적 파일은 그대로, `.git/config`도 그대로. 그 뒤 Unity에서 컴파일 오류 0개, 프로젝트의 기존 테스트 19개 통과. 실행 중인 에디터에서도 같은 결과.
+  - 스캐폴드한 프로젝트를 클론하면 Unity가 `.meta`로 빈 폴더를 다시 만들고 `git status`는 깨끗합니다.
+  - 맥락이 없는 에이전트가 SKILL.md만 보고 기존 프로젝트와 새 프로젝트를 끝까지 따라 했습니다(다시 쓰기 전과 후).
 - **아직 확인하지 않은 것:**
+  - Unity 2022 LTS 이하(위 내용은 모두 Unity 6)
   - CI에서 Unity 컴파일과 테스트
   - Claude Code 외 에이전트에 설치
   - 기존 프로젝트의 스크립트를 레이어로 옮기기(`setup-decisions.md`의 도입 절차)
