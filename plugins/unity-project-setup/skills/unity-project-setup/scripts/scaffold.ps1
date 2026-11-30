@@ -269,6 +269,8 @@ if ($writeCode -and -not $hasTests) {
 # folders are left out of the count.
 $rulesAdopted = [bool]($DocsOnly -or $Adopted)
 $outsideLine = if ($writeCode) { "none outside the layer folders" } else { "" }
+$duplicates = @()
+$ourAssemblies = @($layers.Keys | Where-Object { $Skip -notcontains $_ } | ForEach-Object { "$Prefix.$_" })
 if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
     # A folder that differs only in letter case ("Assets/scripts") is the same folder on Windows and macOS and another one on Linux.
     $expectedFolders = New-Object System.Collections.Generic.List[object]
@@ -283,19 +285,21 @@ if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
     }
 
     $layerRoots = @($layers.Keys | ForEach-Object { "Assets/Scripts/$($layers[$_].Dir)/" })
-    $ourAssemblies = @($layers.Keys | Where-Object { $Skip -notcontains $_ } | ForEach-Object { "$Prefix.$_" })
     $byFolder = @{}
     $outside = 0
     $clash = $null
-    $duplicates = @()
     foreach ($file in @(Get-ChildItem -LiteralPath $assets -Recurse -File -ErrorAction SilentlyContinue)) {
         $extension = $file.Extension.ToLowerInvariant()
         if ($extension -ne ".cs" -and $extension -ne ".asmdef") { continue }
         $rel = $file.FullName.Substring($ProjectPath.Length + 1).Replace('\', '/')
         $inLayer = @($layerRoots | Where-Object { $rel.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
         if ($extension -eq ".asmdef") {
-            # Unity refuses two assemblies with one name, wherever they sit.
-            if (-not $inLayer -and $ourAssemblies -contains $file.BaseName) { $duplicates += $rel }
+            # Unity refuses two assemblies with one name, wherever they sit and whatever the file is called:
+            # the name that counts is the "name" inside the asmdef.
+            if (-not $inLayer) {
+                $declared = if ([IO.File]::ReadAllText($file.FullName) -match '"name"\s*:\s*"([^"]+)"') { $matches[1] } else { $file.BaseName }
+                if ($ourAssemblies -contains $declared -or $ourAssemblies -contains $file.BaseName) { $duplicates += "$rel (assembly name '$declared')" }
+            }
             continue
         }
         if ($inLayer -or $rel -match '^Assets/(Plugins|ThirdParty|TutorialInfo|Samples|TextMesh Pro|StreamingAssets)/') { continue }
@@ -308,10 +312,6 @@ if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
             $typePattern = '(?m)^\s*(?:(?:public|internal|private|protected|static|sealed|abstract|partial|readonly|ref)\s+)*(?:class|struct|enum|interface)\s+' + [regex]::Escape($Prefix) + '\b'
             if ([IO.File]::ReadAllText($file.FullName) -cmatch $typePattern) { $clash = $rel }
         }
-    }
-    if ($duplicates.Count -gt 0) {
-        Stop-Scaffold ("An assembly with a layer's name already exists outside the layer folders, and Unity refuses two assemblies with one name:`n  " + ($duplicates -join "`n  ") +
-            "`nNothing was written. Pick another -Prefix, or use -DocsOnly if this project already has its own structure.")
     }
     if ($outside -gt 0) {
         $top = @($byFolder.GetEnumerator() | Sort-Object -Property Value -Descending | Select-Object -First 3 | ForEach-Object { "$($_.Key): $($_.Value)" }) -join ", "
@@ -326,6 +326,20 @@ if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
     if ($clash) {
         $warnings.Add("A type named '$Prefix' exists ($clash): it clashes with the $Prefix.* namespaces. Scripts outside the layer folders then cannot write 'using $Prefix.Core;' (error CS0426: the compiler takes '$Prefix' for that type). Pick another -Prefix, or rename the type.")
     }
+}
+
+# Embedded packages declare assemblies too.
+$packagesDir = Join-Path $ProjectPath "Packages"
+if ($writeCode -and (Test-Path -LiteralPath $packagesDir -PathType Container)) {
+    foreach ($file in @(Get-ChildItem -LiteralPath $packagesDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -eq ".asmdef" })) {
+        if ([IO.File]::ReadAllText($file.FullName) -match '"name"\s*:\s*"([^"]+)"' -and $ourAssemblies -contains $matches[1]) {
+            $duplicates += "$($file.FullName.Substring($ProjectPath.Length + 1).Replace('\', '/')) (assembly name '$($matches[1])')"
+        }
+    }
+}
+if ($writeCode -and $duplicates.Count -gt 0) {
+    Stop-Scaffold ("An assembly with a layer's name already exists outside the layer folders, and Unity refuses two assemblies with one name:`n  " + ($duplicates -join "`n  ") +
+        "`nNothing was written. Pick another -Prefix, or use -DocsOnly if this project already has its own structure.")
 }
 
 # ---------- Unity Editor (read-only: is this project open right now?) ----------
@@ -358,6 +372,8 @@ if (-not $inRepo -and (Test-Path -LiteralPath (Join-Path $ProjectPath ".git"))) 
     $warnings.Add("This folder has a .git entry but $why, so the stable branch and the LFS state were not detected and defaults are used. Pass -StableBranch and -Lfs on|off to state them.")
 }
 $hasHead = $inRepo -and (Invoke-Git @("rev-parse", "--verify", "-q", "HEAD")).Ok
+# Non-empty when the Unity project is a subfolder of the repository rather than its top folder.
+$repoPrefix = if ($inRepo) { "$(@((Invoke-Git @("rev-parse", "--show-prefix")).Lines)[0])" } else { "" }
 
 function Get-StableBranch {
     if ($StableBranch) { return $StableBranch }
@@ -401,7 +417,7 @@ if ($Lfs -eq "off") { $useLfs = $false; $lfsReason = "left out on request (-Lfs 
 elseif ($Lfs -eq "auto" -and $hasHead) {
     $extensions = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     foreach ($line in ($gitattributesTemplate -split "`r?`n")) {
-        if ($line -match '^\*(\.\S+)\s+lfs\s*$') { [void]$extensions.Add($matches[1]) }
+        if ($line -match '^\*(\.\S+)\s+filter=lfs\b') { [void]$extensions.Add($matches[1]) }
     }
     # Committed files under this project, minus the ones the repository's attributes already route through LFS.
     # Both lists are relative to the repository root: the repository may hold LFS files outside this project folder.
@@ -424,9 +440,8 @@ function Remove-LfsEntries([string]$text, [string]$reason) {
     $kept = New-Object System.Collections.Generic.List[string]
     $noted = $false
     foreach ($line in ($text -split "`r?`n")) {
-        if ($line -match '^\[attr\]lfs\s') { continue }
-        if ($line -match '^[^#\s]\S*\s+lfs\s*$') { continue }
-        if (-not $noted -and $line -match '^# Define macros') { $kept.Add("# Git LFS entries omitted: $reason"); $kept.Add(""); $noted = $true }
+        if ($line -match '^[^#\s]\S*\s+filter=lfs\b') { continue }
+        if (-not $noted -and $line -match '^# Unity source files') { $kept.Add("# Git LFS entries omitted: $reason"); $kept.Add(""); $noted = $true }
         $kept.Add($line)
     }
     if (-not $noted) { $kept.Insert(0, ""); $kept.Insert(0, "# Git LFS entries omitted: $reason") }
@@ -599,6 +614,8 @@ function Get-MergeNote([string]$rel, [string]$existing) {
             if ($existing -notmatch 'unityyamlmerge') { $gaps += "no Unity smart-merge entries" }
             if ($useLfs -and $existing -notmatch '(?m)^[^#\r\n]*\blfs\b') { $gaps += "no Git LFS entries" }
             if ($gaps.Count -gt 0) { return "has $($gaps -join ' and '); the template was not merged in" }
+            # Git honours [attr] macros only in the .gitattributes at the top of the repository.
+            if ($repoPrefix -and $existing -match '(?m)^\[attr\]') { return "defines [attr] macros, which git ignores below the top of the repository: the entries that use them (LFS, smart merge, line endings) have no effect here. Write the attributes out on each pattern" }
         }
         ".gitignore" {
             # Compare by what is ignored, not line by line: a hand-written "Library/" covers the template's "/[Ll]ibrary/".
@@ -740,6 +757,7 @@ $gitState = "no repository here"
 if ($inRepo) {
     $branch = Invoke-Git @("symbolic-ref", "--short", "-q", "HEAD")
     $gitState = if ($branch.Ok -and $branch.Lines.Count -gt 0) { "on branch '$($branch.Lines[0])'" } else { "HEAD detached (on no branch)" }
+    if ($repoPrefix) { $gitState += " (project in the repository subfolder $($repoPrefix.TrimEnd('/')))" }
 }
 Write-Output "Git     : $gitState   stable branch '$stable'   LFS entries: $(if ($useLfs) { 'yes' } else { 'no' })   Naming rules in .editorconfig: $(if ($useNaming) { 'yes' } else { 'no' })"
 Write-Output "Editor  : $editorLine"

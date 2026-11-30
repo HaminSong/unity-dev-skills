@@ -13,7 +13,7 @@
 
 ## 2. Commits
 
-- **Sync `develop` after committing, before merging into it.** Before the commit, the tree holds uncommitted changes (yours and other people's work in progress) and `git pull --rebase` refuses to run. Commit on the task branch, `git fetch origin`, then: if `develop` is only behind, `git fetch origin develop:develop` fast-forwards it without touching the working tree; if both sides have new commits, stop and ask — never rebase `develop`, which would flatten merge commits.
+- **Sync `develop` after committing, before merging into it.** Before the commit, the tree holds uncommitted changes (yours and other people's work in progress) and `git pull --rebase` refuses to run. Commit on the task branch, `git fetch origin`, then: if `develop` is only behind, `git fetch origin develop:develop` fast-forwards it without touching the working tree; if both sides have new commits, stop and ask — never rebase `develop`, which would flatten merge commits. The first time `develop` is shipped there is no `origin/develop` to compare with: skip the comparison, and the first push creates it.
 - **Stage only the files changed by this task.** No `git add -A` or `git add .` — the working tree always contains someone else's work in progress.
 - Never staged without explicit confirmation: `Packages/`, third-party asset packs (`Assets/ThirdParty`), binary assets you did not set out to change (fonts, textures, audio), temporary captures and recordings, local agent settings (`.claude/settings.local.json`, `.claude/launch.json`).
 - When you create a `.cs` file, also stage the `.meta` Unity generated for it.

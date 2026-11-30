@@ -2,7 +2,7 @@
 
 [![scaffold CI](https://github.com/HaminSong/unity-dev-skills/actions/workflows/scaffold.yml/badge.svg)](https://github.com/HaminSong/unity-dev-skills/actions/workflows/scaffold.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.4.0-orange.svg)](https://github.com/HaminSong/unity-dev-skills/releases)
+[![Version](https://img.shields.io/badge/version-0.4.1-orange.svg)](https://github.com/HaminSong/unity-dev-skills/releases)
 [![Unity 6](https://img.shields.io/badge/Unity-6-black.svg?logo=unity)](https://unity.com)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757.svg)](https://docs.claude.com/en/docs/claude-code/plugins)
 
@@ -120,11 +120,11 @@ Unity 공식 [`unity:new-unity-project`](https://github.com/Unity-Technologies/u
 
 **이 스킬이 하지 않는 것:** 이 스킬만으로 에이전트가 알아서 다 하게 되지는 않습니다. 무엇을 만들지 정하고, 검토하고, `main`에 반영하는 것은 사람이 합니다.
 
-## 검증 상태 (0.4.0)
+## 검증 상태 (0.4.1)
 
 - **자동(CI, `main` push와 PR마다):** 두 스크립트를 PowerShell 7(Ubuntu, macOS, Windows)과 Windows PowerShell 5.1에서 실행합니다.
-  - [`tests/scaffold.Tests.ps1`](tests/scaffold.Tests.ps1) 검사 142개: 실행 · 다시 실행 · 레이어 빼기 · 옵션, 경로 끝 구분자, 코드가 이미 있는 레이어 폴더에서 아무것도 쓰지 않고 멈추기(같은 이름의 asmdef가 있어도), Unity가 만든 `.meta`가 있는 상태의 재실행, `-DocsOnly`, LFS 줄 빼기, 안정 브랜치 감지, Test Framework 없는 프로젝트 등
-  - [`tests/ship-sync.Tests.ps1`](tests/ship-sync.Tests.ps1) 검사 15개: 남의 커밋 안 된 작업이 있는 임시 저장소에서 `ship-to-develop` git 단계 — 로컬 `develop`이 없는 새 클론, 뒤처지기만 한 `develop` 앞으로 감기(작업 트리 그대로), 양쪽에 커밋이 있을 때 멈춤과 승인 뒤 병합. 0.2.1의 "커밋 전 `git pull --rebase`"가 같은 상황에서 거부되는 것도 확인합니다.
+  - [`tests/scaffold.Tests.ps1`](tests/scaffold.Tests.ps1) 검사 151개: 실행 · 다시 실행 · 레이어 빼기 · 옵션, 경로 끝 구분자, 코드가 이미 있는 레이어 폴더에서 아무것도 쓰지 않고 멈추기(같은 이름의 asmdef가 있어도), Unity가 만든 `.meta`가 있는 상태의 재실행, `-DocsOnly`, LFS 줄 빼기, 안정 브랜치 감지, Test Framework 없는 프로젝트 등
+  - [`tests/ship-sync.Tests.ps1`](tests/ship-sync.Tests.ps1) 검사 20개: 남의 커밋 안 된 작업이 있는 임시 저장소에서 `ship-to-develop` git 단계 — 로컬 `develop`이 없는 새 클론, 뒤처지기만 한 `develop` 앞으로 감기(작업 트리 그대로), 양쪽에 커밋이 있을 때 멈춤과 승인 뒤 병합. 0.2.1의 "커밋 전 `git pull --rebase`"가 같은 상황에서 거부되는 것도 확인합니다.
 - **작성자가 직접 실행(Unity 6000.3.28f1, 배치 모드):**
   - 생성된 코드가 컴파일되고, 스크립트가 폴더에 맞는 어셈블리로 들어갑니다.
   - Apply Defaults가 설정을 적용하고, Unity가 저장할 때(여기서는 배치 모드 종료 시, 에디터에서는 File > Save Project) `ProjectSettings/`에 기록됩니다.
