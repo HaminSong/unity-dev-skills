@@ -23,7 +23,7 @@
   - What changed, with numbers where relevant (before → after)
   - How it was verified (n EditMode tests passed / checked in Play / not yet verified)
   ```
-  Types: `feat` feature · `fix` bug fix · `refactor` structure only, same behaviour · `docs` documentation · `chore` settings, assets, tooling · `test` tests only. Scope is optional (`lobby`, `ui`, `audio` …).
+  Types: `feat` feature · `fix` bug fix · `refactor` structure only, same behaviour · `docs` documentation · `chore` settings, assets, tooling · `test` tests only. Scope is optional (`ui`, `audio`, `build` …).
 - If Core changed, EditMode tests must pass before committing. Never skip hooks (`--no-verify`).
 - Update the related `docs/` to the current state and include them in the same commit.
 - `.claude/skills/ship-to-develop/SKILL.md` performs exactly this sequence when the user asks to ship or merge a task. Pushing always needs the user's explicit OK. Agents that do not load Claude skills can follow the same file as a checklist.
@@ -39,7 +39,7 @@ git config merge.unityyamlmerge.driver "'C:/Program Files/Unity/Hub/Editor/<vers
 git config merge.unityyamlmerge.recursive binary
 ```
 
-On macOS the tool is at `/Applications/Unity/Hub/Editor/<version>/Unity.app/Contents/Tools/UnityYAMLMerge`. Smart merge reduces scene conflicts but does not remove them — scenes stay main-only (§3).
+On macOS the tool is at `/Applications/Unity/Hub/Editor/<version>/Unity.app/Contents/Tools/UnityYAMLMerge`; on Linux at `~/Unity/Hub/Editor/<version>/Editor/Data/Tools/UnityYAMLMerge`. Smart merge reduces scene conflicts but does not remove them — scenes stay main-only (§3).
 
 ## 3. Parallel work (main + sub-agents)
 

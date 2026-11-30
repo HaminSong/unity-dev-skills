@@ -18,7 +18,7 @@
 | `{{PREFIX}}.Data` | `Scripts/Data` | Tuning values and content definitions (ScriptableObjects) | Core |
 | `{{PREFIX}}.Gameplay` | `Scripts/Gameplay` | Physics, input, world objects, camera, audio playback | Core, Data (+ Input System, TextMeshPro, URP when installed) |
 | `{{PREFIX}}.UI` | `Scripts/UI` | HUD, screens, popups | Core (+ uGUI, TextMeshPro, Input System, URP when installed) |
-| `{{PREFIX}}.Persistence` | `Scripts/Persistence` | Save file I/O (implements `ISaveService`) | Core |
+| `{{PREFIX}}.Persistence` | `Scripts/Persistence` | Save file I/O (implements a save interface declared in Core) | Core |
 | `{{PREFIX}}.Bootstrap` | `Scripts/Bootstrap` | Composition root, scene transitions. The only layer that knows every other | Core, Data, Gameplay, UI, Persistence |
 | `{{PREFIX}}.Editor` | `Scripts/Editor` | Editor menus, asset generation, inspector tools (Editor only) | All |
 | `{{PREFIX}}.Core.Tests` | `Scripts/Core/Tests/EditMode` | Core EditMode tests (Editor only) | Core, TestRunner, nunit |
@@ -51,7 +51,7 @@ Rules:
 | Principle | Here | Warning signs |
 |---|---|---|
 | S — Single responsibility | Decisions in Core, flow in small plain C# `*Director` classes in Gameplay, screens in UI. File size limits (coding-guidelines §4) | One class handles input, flow, decisions and rewards; a file passes 400 lines |
-| O — Open/closed | New content = ScriptableObject data + one behaviour class per kind. New signal = new event | Every new enemy or item edits one central `switch`; fields are squeezed into an existing event |
+| O — Open/closed | New content = ScriptableObject data + one behaviour class per kind. New signal = new event | Every new content type edits one central `switch`; fields are squeezed into an existing event |
 | L — Liskov substitution | Implementations of an interface keep the same promises (e.g. the `IDisposable` from `Subscribe` is safe to dispose twice) | "Except in this case" branches per implementation |
 | I — Interface segregation | Split read `I*View` / `I*Reader` from write `I*Control` / `I*Writer` | UI receives a large interface that exposes write methods |
 | D — Dependency inversion | Contracts in Core, implementations in outer layers, wiring in Bootstrap | `FindObjectOfType` or a singleton `Instance` used to reach other objects |
@@ -61,8 +61,8 @@ Rules:
 Grow the structure when it is needed, not before. Write the triggers down in advance so you neither over-build early nor hesitate when the time comes.
 
 - When the composition root grows with service, world and UI wiring (around 500 lines), split it into installers.
-- When progress flags start conflicting with each other, introduce an explicit state object inside that Director.
-- When modifiers to the same value start stacking (for example buffs, upgrades and equipment), introduce a modifier stack.
+- When progress flags start conflicting with each other, introduce an explicit state object in the class that owns that flow.
+- When several modifiers start stacking on the same value, introduce a modifier stack.
 - (Add the triggers this game is likely to hit)
 
 ## 5. Technical debt

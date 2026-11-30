@@ -91,7 +91,7 @@ The skill is built for a **new or nearly empty** project. It changes how your co
   - Scripts left outside `Assets/Scripts/<Layer>/` still compile into `Assembly-CSharp`, and layer assemblies **cannot reference `Assembly-CSharp`** (or `Assembly-CSharp-firstpass` from `Plugins/`). Third-party assets without their own asmdef are invisible to your layered code until you give them one.
   - If a folder such as `Assets/Scripts/UI` already contains scripts, a new asmdef would pull them into that layer and they may stop compiling, so the scaffold stops and writes nothing. For existing projects, follow "Adopting in an existing project" in [`setup-decisions.md`](plugins/unity-project-setup/skills/unity-project-setup/references/setup-decisions.md) instead of running the scaffold blindly.
   - An empty layer produces no DLL until it contains a script. That is normal Unity behaviour.
-- **No game-specific settings are imposed.** Target platform, screen orientation, input handling (Input System, legacy Input or a plugin), color space and UI framework stay as your project has them. Apply Defaults sets only Force Text, Visible Meta Files and the product/company name.
+- **No game-specific settings are imposed.** Target platform, screen orientation, input handling (Input System, legacy Input or a plugin), color space and UI framework stay as your project has them. Apply Defaults sets only Force Text and Visible Meta Files, plus the product/company name if you give new ones (existing names are kept, so save data paths don't move).
   - **Fast Enter Play Mode is opt-in.** Domain Reload stays on (Unity's default) unless you choose fast Play Mode. If you do, static fields keep their values between Play sessions; the generated rules show how to reset them, and some third-party assets assume Domain Reload is on.
 - **Git conventions are opinionated.**
   - `.gitattributes` routes binaries through **Git LFS**, so every collaborator needs Git LFS and your host's LFS quota applies. The skill runs `git lfs install --local`, which changes only this repository's config.
@@ -144,7 +144,7 @@ They start as templates. The agent fills in only what it knows (a one-line game 
 
 ### Other details
 
-- **Settings applied through the Editor API.** Force Text, Visible Meta Files, product/company name and, if chosen, fast Enter Play Mode are applied by an Editor menu; nothing game-specific is touched. `ProjectSettings/*.asset` files are never copied, because their format changes between Unity versions.
+- **Settings applied through the Editor API.** Force Text, Visible Meta Files, new product/company names if given, and, if chosen, fast Enter Play Mode are applied by an Editor menu; nothing game-specific is touched. `ProjectSettings/*.asset` files are never copied, because their format changes between Unity versions.
 - **Starter code with tests.** A synchronous, allocation-free `EventBus` (subscribing or disposing from a handler is safe; disposal takes effect immediately) with 13 EditMode tests, plus a composition-root skeleton.
 - **`.editorconfig` naming rules** that match the coding guidelines (`_camelCase` fields, `s_` statics, `I` interfaces).
 
@@ -153,9 +153,9 @@ They start as templates. The agent fills in only what it knows (a one-line game 
 The rules are deliberately opinionated — a consistent set beats a perfect one. To adopt your own:
 
 1. Fork the repository.
-2. Edit the source text in `skills/unity-project-setup/templates/` (`docs/` holds the rules themselves).
+2. Edit the source text in `plugins/unity-project-setup/skills/unity-project-setup/templates/` (`docs/` holds the rules themselves).
 3. When changing layers, keep the layer table in `scripts/scaffold.ps1` and §2 of `templates/docs/architecture-design.md` in sync.
-4. Bump `version` in `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` and `.claude-plugin/marketplace.json`.
+4. Bump `version` in `plugins/unity-project-setup/.claude-plugin/plugin.json`, `plugins/unity-project-setup/.codex-plugin/plugin.json` and the root `.claude-plugin/marketplace.json`.
 
 ## Repository layout
 
@@ -179,15 +179,15 @@ tests/ship-sync.Tests.ps1                ship-to-develop git steps against throw
 ## Verification status (0.2.2)
 
 - **Automated (CI on every push to `main` and every pull request):** two scripts run on PowerShell 7 (Ubuntu, macOS, Windows) and Windows PowerShell 5.1.
-  - [`tests/scaffold.Tests.ps1`](tests/scaffold.Tests.ps1), 53 checks: dry run and real run, then a re-run that skips everything; folders, asmdefs and reference rules; layer removal, URP off and fast Play Mode; missing-package warnings, invalid input and a non-Unity folder; a trailing path separator; refusing a layer folder that already holds code, with nothing written
+  - [`tests/scaffold.Tests.ps1`](tests/scaffold.Tests.ps1), 56 checks: dry run and real run, then a re-run that skips everything; folders, asmdefs and reference rules; layer removal, URP off and fast Play Mode; missing-package warnings, invalid input and a non-Unity folder; a trailing path separator; refusing a layer folder that already holds code, with nothing written
   - [`tests/ship-sync.Tests.ps1`](tests/ship-sync.Tests.ps1), 15 checks: the `ship-to-develop` git steps against throwaway repositories with someone else's uncommitted work in the tree — a fresh clone without a local `develop`, a behind-only `develop` fast-forwarded without touching the tree, and both sides moved (fast-forward refused; with the user's OK, merging `origin/develop` keeps the earlier merge commit). It also confirms the 0.2.1 step (`git pull --rebase` before committing) is refused in that setup
 - **Run by the author, not automated:** end-to-end in Unity 6000.3.28f1 (batch mode, fresh project with Input System 1.20.1, Test Framework 1.6.0, uGUI 2.0.0):
   - all generated code compiles; scripts placed in a layer folder compile into that layer's assembly (none fall into `Assembly-CSharp`)
-  - **Tools > Project Setup > Apply Defaults** runs and every setting is saved to `ProjectSettings/`. Without `-FastPlayMode` the Enter Play Mode settings are left untouched; with it, Domain Reload is turned off
+  - **Tools > Project Setup > Apply Defaults** runs, and its settings are written to `ProjectSettings/` when Unity saves (here, on batch-mode quit; in the Editor, File > Save Project). Without `-FastPlayMode` the Enter Play Mode settings are left untouched; with it, Domain Reload is turned off
   - the 13 EditMode tests pass through the Unity Test Runner. The no-GC-allocation check on Publish was confirmed to fail when Publish allocates
   - with game-specific settings removed from Apply Defaults: on a fresh project without the Input System package, orientation, Active Input Handling and color space are identical before and after Apply Defaults (only the product/company name changes), and the 13 tests pass
   - forbidden references fail to compile: Core → UnityEngine (`CS0246`) and UI → Gameplay (`CS0234`)
-  - re-run for 0.2.2 on a new project that also has URP 17.3.0: with a script in every layer, all eight assemblies build and their package references (TextMeshPro, uGUI, Input System, URP) resolve; Apply Defaults writes all six settings; 13/13 tests pass; a bare `: Editor` inside the `<Prefix>.Editor` namespace fails with `CS0118` and `: UnityEditor.Editor` compiles
+  - re-run for 0.2.2 on a new project that also has URP 17.3.0: with a script in every layer, all eight assemblies build and their package references (TextMeshPro, uGUI, Input System, URP) resolve; Apply Defaults (then still setting orientation, input and color space, removed since) saved its settings; 13/13 tests pass; a bare `: Editor` inside the `<Prefix>.Editor` namespace fails with `CS0118` and `: UnityEditor.Editor` compiles
 - **Git steps on the generated project (run by the author):**
   - `git init -b main`, first commit on `main`, then `develop` on the same commit
   - `git lfs install --local` leaves the global git config unchanged

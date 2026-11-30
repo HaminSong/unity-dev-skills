@@ -62,7 +62,7 @@ try {
     $settings = Get-Content -Raw -LiteralPath (Join-Path $a "Assets/Scripts/Editor/ProjectSetup/ApplyProjectSettings.cs")
     Check ($settings -match 'ProductName = "Orbit Run"') "product filled in"
     Check ($settings -notmatch 'defaultInterfaceOrientation|activeInputHandler|colorSpace') "Apply Defaults makes no orientation, input or color-space changes"
-    Check ($settings -match 'DisableDomainReload = false;') "fast Play Mode off by default"
+    Check ($settings -match 's_disableDomainReload = false;') "fast Play Mode off by default"
     $leftover = Get-ChildItem -LiteralPath $a -Recurse -File | Select-String -Pattern '\{\{[A-Z_]+\}\}' -List
     Check (@($leftover).Count -eq 0) "no unfilled placeholders"
     Check (@(Get-ChildItem -LiteralPath $a -Recurse -File -Filter *.meta).Count -eq 0) "no .meta files written"
@@ -83,7 +83,8 @@ try {
     $design = Get-Content -Raw -LiteralPath (Join-Path $b "docs/architecture-design.md")
     Check ($design -notmatch '\| `Game\.UI`' -and $design -cnotmatch '\bPERS\b') "skipped layers removed from docs table and diagram"
     $settingsB = Get-Content -Raw -LiteralPath (Join-Path $b "Assets/Scripts/Editor/ProjectSetup/ApplyProjectSettings.cs")
-    Check ($settingsB -match 'DisableDomainReload = true;') "-FastPlayMode turns Domain Reload off"
+    Check ($settingsB -match 's_disableDomainReload = true;') "-FastPlayMode turns Domain Reload off"
+    Check ($settingsB -match 'ProductName = "";' -and $settingsB -match 'CompanyName = "";') "without -Product/-Company the existing names are kept"
 
     # 5. Missing packages warn
     $c = New-FakeProject "C" '{"dependencies":{}}'

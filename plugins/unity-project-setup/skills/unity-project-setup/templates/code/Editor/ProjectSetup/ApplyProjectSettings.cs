@@ -5,21 +5,21 @@ namespace {{PREFIX}}.Editor.ProjectSetup
 {
     /// <summary>
     /// Applies the settings this project's workflow depends on, through the Editor API (Tools > Project Setup > Apply Defaults).
-    /// Only version-control and naming settings are applied by default. Game-specific choices — screen orientation, input handling,
+    /// Only version-control settings, plus product/company names when they were given at scaffold time, are applied. Game-specific choices — screen orientation, input handling,
     /// color space, target platforms — are left to the project and are never changed here.
     /// ProjectSettings/*.asset files are deliberately not copied: their format changes between Unity versions, so overwriting them breaks settings or is silently ignored.
     /// Safe to run repeatedly.
     /// </summary>
     public static class ApplyProjectSettings
     {
-        // ---- Tune here (values filled in by the scaffold) ----
+        // ---- Tune here (values filled in by the scaffold; empty = keep what the project already has) ----
         private const string ProductName = "{{PRODUCT}}";
         private const string CompanyName = "{{COMPANY}}";
 
         // Fast Enter Play Mode (Domain Reload off) is opt-in. When true, Play starts almost instantly, but static fields keep their
         // values between Play sessions, so mutable statics must be reset on Play (docs/coding-guidelines.md section 3).
         // When false, the Enter Play Mode settings are left as they are (Unity's default reloads the domain on every Play).
-        private static readonly bool DisableDomainReload = {{DISABLE_DOMAIN_RELOAD}};
+        private static readonly bool s_disableDomainReload = {{DISABLE_DOMAIN_RELOAD}};
 
         /// <summary>Applies the defaults and logs one Console line per changed group.</summary>
         [MenuItem("Tools/Project Setup/Apply Defaults")]
@@ -30,9 +30,12 @@ namespace {{PREFIX}}.Editor.ProjectSetup
             VersionControlSettings.mode = "Visible Meta Files";
             Log("Asset Serialization = Force Text, Version Control = Visible Meta Files");
 
-            PlayerSettings.productName = ProductName;
-            PlayerSettings.companyName = CompanyName;
-            Log($"Product = {ProductName}, Company = {CompanyName}");
+            // Renaming moves persistentDataPath and PlayerPrefs, so existing names are only replaced when a new one was given.
+            if (!string.IsNullOrEmpty(ProductName))
+                PlayerSettings.productName = ProductName;
+            if (!string.IsNullOrEmpty(CompanyName))
+                PlayerSettings.companyName = CompanyName;
+            Log($"Product = {PlayerSettings.productName}, Company = {PlayerSettings.companyName}");
 
             SetEnterPlayMode();
 
@@ -44,7 +47,7 @@ namespace {{PREFIX}}.Editor.ProjectSetup
         /// <summary>Only when fast Play Mode was chosen: enables Enter Play Mode Options with Domain Reload disabled (Scene Reload stays on). Set via serialized properties because the API name differs across versions.</summary>
         private static void SetEnterPlayMode()
         {
-            if (!DisableDomainReload)
+            if (!s_disableDomainReload)
             {
                 Log("Enter Play Mode = left unchanged (fast Play Mode not requested)");
                 return;

@@ -16,8 +16,7 @@
   private void OnDestroy() => _onBooted?.Dispose();
   ```
 - **Split interfaces into read and write.** `I*View` / `I*Reader` versus `I*Control` / `I*Writer`. One class may implement both, but callers see only the narrow one they need.
-- **UI that is not placed in a scene is built at runtime through a `static X.Create(...)` factory.**
-- **One home for every rule and formula.** Compute displayed values and applied effects with the same Core function (prevents "the shop shows X, the game applies Y").
+- **One home for every rule and formula.** Compute displayed values and applied effects with the same Core function (prevents "the UI shows X, the game applies Y").
 
 ## 2. Style
 
@@ -49,7 +48,7 @@
 ## 4. File size
 
 - **Past 400 lines,** look for a responsibility to split out — and split before adding the next feature to that file. Never exceed 700 lines.
-- **Anything that multiplies gets one file per kind from the start:** one file per enemy behaviour, per boss pattern, per screen. Do not grow a single file by appending `case`s.
+- **Anything that multiplies gets one file per kind from the start:** one file per behaviour, per pattern, per screen, rather than one growing file. Do not grow a single file by appending `case`s.
 - Split in this order: ① pure calculations → Core (with tests) ② progress and flow → a plain C# `*Director` ③ presentation → event subscribers. `partial class` is a last resort (it splits the file, not the responsibility).
 - **Do not move or rename scripts referenced by scenes or prefabs.** If you must, do it inside Unity, or move the `.cs` together with its `.meta` so the GUID survives.
 - **When refactoring, keep event publish order and public signatures unchanged.** Subscribers depend on the order.

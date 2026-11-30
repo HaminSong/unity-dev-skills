@@ -40,9 +40,8 @@ The skill makes no game-specific choices. Target platform, screen orientation, i
 | Setting | Default | Why it matters |
 |---|---|---|
 | Assembly / namespace prefix | `Game` | Becomes every asmdef name (`Game.Core`) and root namespace. Tedious to change later. PascalCase. |
-| Product and company name | Folder name, `DefaultCompany` | Written to Player Settings. |
+| Product and company name | Keep the project's current names | Pass `-Product` / `-Company` only if the user gives new names. Renaming moves `persistentDataPath` and PlayerPrefs, so existing save data would look lost. |
 | Layers to leave out | None | Only `Data`, `UI` and `Persistence` are optional. See `references/setup-decisions.md` before dropping any — when unsure, keep them. |
-| Render pipeline | Whatever is installed | If URP is in the manifest, Gameplay, UI and Editor reference the URP runtime assemblies. |
 | Fast Enter Play Mode | Off (Unity default) | Opt-in with `-FastPlayMode`: Play starts almost instantly because Domain Reload is skipped, but static fields keep values between Play sessions. Offer it; never turn it on without a yes. |
 
 ### Step 2 — Scaffold with `scripts/scaffold.ps1`
@@ -52,7 +51,7 @@ The script does everything that must come out the same every time: folders, asmd
 ```powershell
 # Windows (built-in PowerShell 5.1)
 powershell -ExecutionPolicy Bypass -File "<skill dir>/scripts/scaffold.ps1" `
-  -ProjectPath "<project>" -Prefix Game -Product "My Game" -Company "DefaultCompany" -DryRun
+  -ProjectPath "<project>" -Prefix Game -DryRun   # add -Product / -Company only for new names
 # macOS / Linux (PowerShell 7): same arguments
 pwsh -File "<skill dir>/scripts/scaffold.ps1" -ProjectPath "<project>" -Prefix Game -DryRun
 ```
@@ -88,17 +87,21 @@ Settings are applied through the Editor API rather than by copying `ProjectSetti
 1. Let Unity compile the new files: focus the Editor, or press Ctrl+R / Cmd+R to refresh. Check the Console has zero errors; the new **Tools** menu appearing is a quick sign the Editor assembly compiled. The `unity` CLI can also recompile a running Editor, but only once the project has the Unity Pipeline package.
 2. Run **Tools > Project Setup > Apply Defaults**. It is idempotent and sets only what the workflow needs:
    - Asset Serialization: Force Text; Version Control: Visible Meta Files (git diffs and merges depend on them)
-   - Product and company name
+   - Product and company name, only if new ones were given at scaffold time
    - Only with `-FastPlayMode`: Enter Play Mode Options on, Domain Reload off, Scene Reload on. Without it, Enter Play Mode settings are left untouched. The coding rule "reset mutable statics on Play" in `coding-guidelines.md` applies either way, so the project can switch later without new bugs.
    It never changes orientation, input handling, color space or target platform.
-3. Run the `<Prefix>.Core.Tests` EditMode tests and confirm all 13 pass. Close any open Prefab Mode stage first — a test run can write a stale copy over an open prefab.
+3. Ask the user to run **File > Save Project**, or do it yourself if you drive the Editor. Settings are written to `ProjectSettings/` only when Unity saves; until then they live in memory.
+4. Run the `<Prefix>.Core.Tests` EditMode tests and confirm all 13 pass. Close any open Prefab Mode stage first — a test run can write a stale copy over an open prefab.
 
-If you cannot reach the Editor, list these three items under "still to do" in the report instead of claiming them.
+The render pipeline is detected, not asked: if URP is in the manifest, Gameplay, UI and Editor reference the URP runtime assemblies. HDRP or a custom pipeline gets no pipeline references; add them to the layers that need them.
+
+If you cannot reach the Editor, list these items under "still to do" in the report instead of claiming them, and do not make the first commit yet: the `.meta` files Unity generates for every new file and folder are part of that commit.
 
 ### Step 4 — Git
 
-- No repository yet: `git init -b main`. If Git LFS is installed, run `git lfs install --local` — the plain `git lfs install` edits the user's global git config, which this skill must not touch.
-- Make the first commit only after the user confirms, **on `main`**: `chore: initial project setup (folders, assemblies, settings, docs, rules)`. Then create and switch to `develop` (`git switch -c develop`), so both branches exist and point at the setup commit.
+- **Git LFS:** check `git lfs version`. If it is installed, run `git lfs install --local` — the plain `git lfs install` edits the user's global git config, which this skill must not touch. If it is not installed, tell the user before committing: the generated `.gitattributes` routes binaries through LFS, so either they install Git LFS first, or you remove the `lfs` lines from `.gitattributes`. Otherwise binaries are committed as plain files and later show as modified.
+- **No repository yet:** `git init -b main`. Make the first commit only after the user confirms, **on `main`**: `chore: initial project setup (folders, assemblies, settings, docs, rules)`. Then create and switch to `develop` (`git switch -c develop`), so both branches exist and point at the setup commit.
+- **Existing repository:** do not switch branches or create `develop` on your own. Stage only the files this setup created (and their `.meta` files) — never `git add -A`, the tree may hold other people's work — and commit only after the user confirms. Whether to adopt the `main` + `develop` flow is the user's call.
 - Optionally offer to configure the Unity smart-merge driver for this repository (`git config`, never `--global`), using the installed Editor's `UnityYAMLMerge` path. The exact commands are in the generated `docs/collaboration.md` §2a. Without it, `merge=unityyamlmerge` in `.gitattributes` silently falls back to a plain text merge.
 - Add a remote or push only when the user gives you the remote.
 
@@ -124,7 +127,7 @@ Keep it short, in this order:
 
 Read these only when the situation calls for them.
 
-- `references/setup-decisions.md` — whether to drop or add layers; differences for 2D, PC/console, multiplayer and throwaway prototypes; the step-by-step path for adopting this structure in an existing project.
+- `references/setup-decisions.md` — whether to drop or add layers; differences for 2D, target platforms, multiplayer and throwaway prototypes; the step-by-step path for adopting this structure in an existing project.
 - `references/why-these-rules.md` — the incident behind each rule. Read it when the user asks "why does this rule exist?" or wants to change one, so they change it knowing what it prevents.
 - `templates/` — the source text of every file the scaffold writes. `templates/docs/` is the single source of truth for the rules themselves; this file deliberately does not restate them.
 

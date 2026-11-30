@@ -8,7 +8,7 @@
 
 - **EventBus** — Event bus that passes `IGameEvent` structs through `Publish<T>` / `Subscribe<T>`. Not a global singleton: the composition root creates one and injects it.
 - **Composition root** — `GameBootstrapper`. The only place that creates services and runtime objects and wires them together.
-- (Add game terms here as they appear: round, stage, wave …)
+- (Add the game's own terms here as they appear.)
 
 ## 2. Current contents by layer
 

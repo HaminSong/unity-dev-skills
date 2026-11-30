@@ -8,7 +8,7 @@
 | Data | Very small games whose numbers all live as code constants | No ScriptableObject tuning; every balance change is a recompile. |
 | Gameplay | Never | |
 | UI | Prototypes with almost no UI (a one-line HUD) | UI code ends up in Gameplay. Split it out once the UI grows. |
-| Persistence | Games with no saving at all | When saving arrives: `ISaveService` goes in Core, its implementation in a new Persistence layer. |
+| Persistence | Games with no saving at all | When saving arrives: the save interface goes in Core, its implementation in a new Persistence layer. |
 | Bootstrap | Never | Without a composition root, singletons creep in. |
 | Editor | Never | `ApplyProjectSettings` lives here. |
 | Core.Tests | Never | |
@@ -19,7 +19,7 @@ When in doubt, keep the layer. An empty asmdef costs almost nothing; splitting a
 
 - **Gameplay.Tests (PlayMode)** — when physics or coroutines need automated tests. Not included by default; MonoBehaviours are verified by playing.
 - **Net** — multiplayer. Implements Core contracts (`INetSession`, …) and sits at the same level as Gameplay. Gameplay talks to it through interfaces, never by direct reference.
-- **Feature sub-assemblies** (`Game.Gameplay.Boss`) — only when compile times become a problem. Start with folders inside a layer; keep asmdefs at layer granularity.
+- **Feature sub-assemblies** (`Game.Gameplay.<Feature>`) — only when compile times become a problem. Start with folders inside a layer; keep asmdefs at layer granularity.
 
 ## Variants by genre and form
 

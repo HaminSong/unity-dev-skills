@@ -8,9 +8,9 @@
 .PARAMETER Prefix
   PascalCase prefix for assembly names and root namespaces (Game -> Game.Core, Game.Gameplay, ...).
 .PARAMETER Product
-  Product name for Player Settings. Defaults to the project folder name.
+  Product name for Player Settings. Omit to keep the project's current name (Apply Defaults then leaves it alone).
 .PARAMETER Company
-  Company name for Player Settings.
+  Company name for Player Settings. Omit to keep the project's current name.
 .PARAMETER Skip
   Optional layers to leave out: Data, UI, Persistence (comma-separated or array).
 .PARAMETER Urp
@@ -27,7 +27,7 @@ param(
     [Parameter(Mandatory = $true)][string]$ProjectPath,
     [string]$Prefix = "Game",
     [string]$Product = "",
-    [string]$Company = "DefaultCompany",
+    [string]$Company = "",
     [string[]]$Skip = @(),
     [object]$Urp = $null,
     [switch]$FastPlayMode,
@@ -45,7 +45,6 @@ if (-not (Test-Path -LiteralPath (Join-Path $ProjectPath "ProjectSettings/Projec
     throw "Not a Unity project (ProjectSettings/ProjectVersion.txt missing): $ProjectPath"
 }
 if ($Prefix -cnotmatch '^[A-Z][A-Za-z0-9]*$') { throw "Prefix must be PascalCase letters/digits: $Prefix" }
-if ([string]::IsNullOrWhiteSpace($Product)) { $Product = Split-Path -Leaf $ProjectPath }
 foreach ($v in @($Product, $Company)) {
     if ($v -match '["\\]') { throw "Product/Company cannot contain a double quote or backslash (they go into a C# string): $v" }
 }
@@ -69,7 +68,6 @@ if ($null -eq $Urp -or "$Urp" -eq "") { $useUrp = Has-Package "com.unity.render-
 else { $useUrp = -not (@("false", "0", "no", "off", '$false') -contains "$Urp".Trim().ToLowerInvariant()) }
 
 $warnings = New-Object System.Collections.Generic.List[string]
-if (-not $hasUgui) { $warnings.Add("com.unity.ugui not in manifest: uGUI/TextMeshPro references left out.") }
 if (-not $hasTests) { $warnings.Add("com.unity.test-framework not in manifest: install Test Framework or the Core.Tests assembly will not compile.") }
 
 $urpRefs = if ($useUrp) { @("Unity.RenderPipelines.Core.Runtime", "Unity.RenderPipelines.Universal.Runtime") } else { @() }
@@ -188,7 +186,9 @@ function Strip-Skipped([string]$text) {
 
 if ($DryRun) { Write-Output "[dry run] nothing is written" }
 Write-Output "Project : $ProjectPath"
-Write-Output "Prefix  : $Prefix   Product: $Product   Company: $Company"
+$productLabel = if ($Product) { $Product } else { "(keep current)" }
+$companyLabel = if ($Company) { $Company } else { "(keep current)" }
+Write-Output "Prefix  : $Prefix   Product: $productLabel   Company: $companyLabel"
 Write-Output "URP     : $useUrp   Skip: $(if ($Skip.Count) { $Skip -join ', ' } else { '(none)' })   Fast Play Mode: $([bool]$FastPlayMode)"
 Write-Output ""
 
