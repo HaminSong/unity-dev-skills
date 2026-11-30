@@ -14,7 +14,7 @@
 
 - **Sync `develop` after committing, before merging into it.** Before the commit, the tree holds uncommitted changes (yours and other people's work in progress) and `git pull --rebase` refuses to run. Commit on the task branch, `git fetch origin`, then: if `develop` is only behind, `git fetch origin develop:develop` fast-forwards it without touching the working tree; if both sides have new commits, stop and ask — never rebase `develop`, which would flatten merge commits.
 - **Stage only the files changed by this task.** No `git add -A` or `git add .` — the working tree always contains someone else's work in progress.
-- Never staged without explicit confirmation: `Packages/`, third-party asset packs (`Assets/ThirdParty`), binary assets you did not set out to change (fonts, textures, audio), temporary captures and recordings, `.claude/`.
+- Never staged without explicit confirmation: `Packages/`, third-party asset packs (`Assets/ThirdParty`), binary assets you did not set out to change (fonts, textures, audio), temporary captures and recordings, local agent settings (`.claude/settings.local.json`, `.claude/launch.json`).
 - When you create a `.cs` file, also stage the `.meta` Unity generated for it.
 - Message format:
   ```
@@ -47,7 +47,7 @@ For speed, hand off to other agents only work whose files **do not overlap** wit
 
 - **Overlapping files: in sequence. No overlap: in parallel.** Before starting, list the files each task will touch and check for overlap.
 - A sub-task works only in **its own worktree and branch**, never in the main folder (file conflicts, plus the open Editor recompiles on every change).
-- A sub-task **does not run Unity** (the same project cannot be open twice, and a separate worktree rebuilds `Library/` from scratch). It verifies through code and EditMode tests; Play verification happens in the main session after merging.
+- A sub-task **does not run Unity** (the same project cannot be open twice, and a separate worktree rebuilds `Library/` from scratch). It verifies by reading the code and writes the EditMode tests its change needs; running those tests and checking in Play happen in the main session after merging.
 - **Main-only files** — sub-tasks do not touch them beyond lines their brief explicitly allows:
   - Scenes (`*.unity`) — scene merge conflicts are practically unresolvable
   - The composition root ({{COMPOSITION_ROOT}}) and core controllers

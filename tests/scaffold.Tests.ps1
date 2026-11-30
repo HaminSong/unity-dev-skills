@@ -78,11 +78,11 @@ try {
 
     # 3. Re-run skips everything, also after Unity has written a .meta beside every file and folder
     #    (Windows PowerShell 5.1 ignores -Include next to -LiteralPath, so a filter by extension is what keeps .meta files from counting as code)
-    Get-ChildItem -LiteralPath (Join-Path $a "Assets") -Recurse | ForEach-Object { Set-Content -LiteralPath ($_.FullName + ".meta") "guid: 0" }
+    foreach ($item in @(Get-ChildItem -LiteralPath (Join-Path $a "Assets") -Recurse)) { Set-Content -LiteralPath ($item.FullName + ".meta") "guid: 0" }
     Set-Content -LiteralPath (Join-Path $a "Assets/Scripts/UI/icon.png") "not code"
     $r = Invoke-Scaffold @("-ProjectPath", $a, "-Prefix", "Orbit")
     Check ($r.ExitCode -eq 0 -and $r.Output -match "0 file\(s\) written, 27 skipped") "re-run skips all 27 files, with .meta files and an image in the layer folders"
-    Get-ChildItem -LiteralPath (Join-Path $a "Assets") -Recurse -File -Filter *.meta | Remove-Item -Force
+    foreach ($item in @(Get-ChildItem -LiteralPath (Join-Path $a "Assets") -Recurse -File -Filter *.meta)) { Remove-Item -LiteralPath $item.FullName -Force }
 
     # 4. Skipped layers, URP off, fast Play Mode
     $b = New-FakeProject "B" $full
@@ -95,6 +95,7 @@ try {
     Check (-not (@($gp.references) -contains "Unity.RenderPipelines.Universal.Runtime")) "URP references off with -Urp false"
     $design = Get-Content -Raw -LiteralPath (Join-Path $b "docs/architecture-design.md")
     Check ($design -notmatch '\| `Game\.UI`' -and $design -cnotmatch '\bPERS\b') "skipped layers removed from docs table and diagram"
+    Check ($design -match '\| Core, Data, Gameplay \|' -and $design -notmatch 'Gameplay, UI') "skipped layers removed from the References cells of the rows that stay"
     $settingsB = Get-Content -Raw -LiteralPath (Join-Path $b "Assets/Scripts/Editor/ProjectSetup/ApplyProjectSettings.cs")
     Check ($settingsB -match 's_disableDomainReload = true;') "-FastPlayMode turns Domain Reload off"
     Check ($settingsB -match 'ProductName = "";' -and $settingsB -match 'CompanyName = "";') "without -Product/-Company the existing names are kept"
@@ -159,7 +160,7 @@ try {
     Check (-not (Test-Path -LiteralPath (Join-Path $f "Assets/Scripts/Core/EventBus.cs")) -and -not (Test-Path -LiteralPath (Join-Path $f "Assets/Scripts/UI")) -and -not (Test-Path -LiteralPath (Join-Path $f "Assets/Art"))) "-DocsOnly writes no starter code, asmdefs or asset folders"
     Check ((Read-Text $f "Assets/Scripts/Core/Game.Core.asmdef").Trim() -eq '{ "name": "Game.Core" }' -and (Read-Text $f "AGENTS.md").Trim() -eq "# house rules") "-DocsOnly leaves existing files unchanged"
     $guideF = Read-Text $f "docs/coding-guidelines.md"
-    Check ($guideF -match 'Adopted into an existing project' -and $guideF -match 'not adopted') "-DocsOnly marks the coding rules as adopted, not in force"
+    Check ($guideF -match 'Adopted into an existing project' -and $guideF -match 'not followed: the template''s `IEventBus` was not added' -and $guideF -match 'does not enforce these in this project') "-DocsOnly marks the coding rules as adopted, not in force"
     Check ((Read-Text $f "docs/architecture-design.md") -match 'Adopted into an existing project') "-DocsOnly marks the design doc as a target"
     $mapF = Read-Text $f "docs/ARCHITECTURE_MAP.md"
     Check ($mapF -match '^# Village Prototype ' -and $mapF -notmatch 'IEventBus' -and $mapF -match '`VillageBootstrap`') "-DocsOnly map: product from ProjectSettings, no starter code listed, given composition root"
@@ -252,6 +253,150 @@ try {
     Set-Content -LiteralPath (Join-Path $n ".git") "gitdir: /nowhere"
     $r = Invoke-Scaffold @("-ProjectPath", $n, "-DryRun")
     Check ($r.Output -match "WARN\s+This folder has a \.git entry but git could not read it") "an unreadable repository is reported, not treated as no repository"
+    # 15. The project's own code outside the layer folders, re-runs on a grown project, and repositories that differ from the template's picture
+    $o = New-FakeProject "O" $full
+    New-Item -ItemType Directory -Force (Join-Path $o "Assets/_Game"), (Join-Path $o "Assets/TutorialInfo/Scripts") | Out-Null
+    foreach ($i in 1..3) { Set-Content -LiteralPath (Join-Path $o "Assets/_Game/Thing$i.cs") "public class Thing$i { private int hp; }" }
+    Set-Content -LiteralPath (Join-Path $o "Assets/TutorialInfo/Scripts/Readme.cs") "public class Readme { }"
+    $r = Invoke-Scaffold @("-ProjectPath", $o, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -match "Scripts\s+: 3 outside the layer folders \(Assets/_Game: 3\)" -and $r.Output -match "WARN\s+3 script\(s\) already exist outside the layer folders.*-Adopted") "scripts outside the layers are counted (sample folders are not) and -Adopted is suggested"
+    $r = Invoke-Scaffold @("-ProjectPath", $o, "-Adopted")
+    $guideO = Read-Text $o "docs/coding-guidelines.md"
+    Check ($r.ExitCode -eq 0 -and $r.Output -match "27 file\(s\) written" -and (Test-Path -LiteralPath (Join-Path $o "Assets/Scripts/Core/EventBus.cs"))) "-Adopted still writes the full scaffold"
+    Check ($guideO -match 'Adopted into an existing project' -and $guideO -match 'was added by the setup, but the existing code does not use it' -and $guideO -notmatch 'IEventBus` was not added') "-Adopted marks the rules as adopted, with the wording for added starter code"
+    Check ((Read-Text $o ".editorconfig") -notmatch 'dotnet_naming' -and (Read-Text $o "docs/ARCHITECTURE_MAP.md") -match 'IEventBus') "-Adopted leaves the naming rules out and still lists the starter code"
+    $leftoverO = Get-ChildItem -LiteralPath $o -Recurse -File | Select-String -Pattern '\{\{[A-Z_]+\}\}' -List
+    Check (@($leftoverO).Count -eq 0) "-Adopted leaves no placeholders or mode markers"
+
+    Set-Content -LiteralPath (Join-Path $o "Assets/Scripts/Gameplay/Player.cs") "namespace Game.Gameplay { public class Player { } }"
+    Remove-Item -LiteralPath (Join-Path $o "docs/workflow.md"), (Join-Path $o "Assets/Scripts/Bootstrap/GameBootstrapper.cs")
+    $r = Invoke-Scaffold @("-ProjectPath", $o)
+    Check ($r.ExitCode -eq 0 -and $r.Output -match "Mode\s+: re-run on a project this skill set up earlier" -and $r.Output -match "1 file\(s\) written") "a project set up earlier and grown since is a re-run, not a refusal"
+    Check ((Test-Path -LiteralPath (Join-Path $o "docs/workflow.md")) -and -not (Test-Path -LiteralPath (Join-Path $o "Assets/Scripts/Bootstrap/GameBootstrapper.cs"))) "the re-run restores a missing doc and does not bring back deleted starter code"
+
+    $q = New-FakeProject "Q" $full
+    New-Item -ItemType Directory -Force (Join-Path $q "Assets/Scripts/Core") | Out-Null
+    Set-Content -LiteralPath (Join-Path $q "Assets/Scripts/Core/Village.Core.asmdef") '{ "name": "Village.Core" }'
+    Set-Content -LiteralPath (Join-Path $q "Assets/Scripts/Core/Rules.cs") "namespace Village.Core { public class Rules { } }"
+    $r = Invoke-Scaffold @("-ProjectPath", $q, "-DocsOnly")
+    Check ($r.Output -match "Prefix\s+: Village \(from Assets/Scripts/Core/Village\.Core\.asmdef\)" -and (Read-Text $q "docs/architecture-design.md") -match '\| `Village\.Core`') "-DocsOnly takes the prefix the project's asmdefs already use"
+    $r = Invoke-Scaffold @("-ProjectPath", $q, "-DocsOnly", "-Prefix", "Other", "-DryRun")
+    Check ($r.Output -match "(?m)^Prefix\s+: Other ") "an explicit -Prefix is not overridden by detection"
+
+    # Plain binaries inside the project while the same repository keeps LFS files elsewhere: decided by path, not by counts
+    $outer = Join-Path $work "Outer"
+    New-Item -ItemType Directory -Force (Join-Path $outer "web"), (Join-Path $outer "game/ProjectSettings"), (Join-Path $outer "game/Packages"), (Join-Path $outer "game/Assets") | Out-Null
+    Set-Content -LiteralPath (Join-Path $outer "game/ProjectSettings/ProjectVersion.txt") "m_EditorVersion: 6000.3.0f1"
+    Set-Content -LiteralPath (Join-Path $outer "game/Packages/manifest.json") $full
+    Set-Content -LiteralPath (Join-Path $outer "web/.gitattributes") "*.png filter=lfs diff=lfs merge=lfs -text"
+    foreach ($i in 1..4) { Set-Content -LiteralPath (Join-Path $outer "web/img$i.png") "lfs $i" }
+    foreach ($i in 1..2) { Set-Content -LiteralPath (Join-Path $outer "game/Assets/tex$i.png") "plain $i" }
+    [void](Invoke-GitIn $outer @("init", "-q"))
+    $lfs = Invoke-GitIn $outer @("lfs", "install", "--local")
+    [void](Invoke-GitIn $outer @("add", "."))
+    [void](Invoke-GitIn $outer @("commit", "-q", "-m", "mixed"))
+    $r = Invoke-Scaffold @("-ProjectPath", (Join-Path $outer "game"), "-DryRun")
+    if ($lfs.ExitCode -eq 0) {
+        Check ($r.Output -match "LFS entries: no" -and $r.Output -match "WARN.*2 binary file\(s\) are already committed without LFS") "LFS files elsewhere in the repository do not hide plain binaries in the project"
+    }
+    else { Write-Output "SKIP  git-lfs is not installed: mixed-repository LFS check not run" }
+    Check ($r.Output -match "WARN\s+This repository has no develop branch") "a repository without develop is told the docs assume one"
+    [void](Invoke-GitIn $outer @("branch", "develop"))
+    $r = Invoke-Scaffold @("-ProjectPath", (Join-Path $outer "game"), "-DryRun")
+    Check ($r.Output -notmatch "no develop branch") "with a develop branch there is no such warning"
+    # 16. Found by an adversarial review of the script; each was reproduced before it was fixed
+    # A project's own file under a starter file's name is not the template's file
+    $t1 = New-FakeProject "T1" $full
+    New-Item -ItemType Directory -Force (Join-Path $t1 "Assets/Scripts/Core") | Out-Null
+    Set-Content -LiteralPath (Join-Path $t1 "Assets/Scripts/Core/EventBus.cs") "using UnityEngine; public class EventBus : MonoBehaviour { public static EventBus Instance; }"
+    $r = Invoke-Scaffold @("-ProjectPath", $t1)
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "already contain code" -and -not (Test-Path -LiteralPath (Join-Path $t1 "Assets/Scripts/Core/Game.Core.asmdef"))) "the project's own EventBus.cs is not mistaken for the template's"
+    Set-Content -LiteralPath (Join-Path $t1 "Assets/Scripts/Core/Game.Core.asmdef") '{ "name": "Game.Core" }'
+    Set-Content -LiteralPath (Join-Path $t1 "Assets/Scripts/Core/IEventBus.cs") "public interface IEventBus { }"
+    $r = Invoke-Scaffold @("-ProjectPath", $t1, "-DryRun")
+    Check ($r.ExitCode -ne 0 -and $r.Output -notmatch "re-run on a project") "same-named files of the project's own do not make it a re-run"
+
+    # git is only read: not even a dry run may change the repository (git-lfs writes to .git/config when it is called)
+    $before = (Get-FileHash -LiteralPath (Join-Path $g ".git/config")).Hash
+    [void](Invoke-Scaffold @("-ProjectPath", $g, "-DryRun"))
+    Check ((Get-FileHash -LiteralPath (Join-Path $g ".git/config")).Hash -eq $before) "the repository's .git/config is untouched"
+
+    # A staged file is not a committed one
+    $t2 = New-FakeProject "T2" $full
+    New-Item -ItemType Directory -Force (Join-Path $t2 "Assets") | Out-Null
+    Set-Content -LiteralPath (Join-Path $t2 "notes.txt") "text"
+    [void](Invoke-GitIn $t2 @("init", "-q"))
+    [void](Invoke-GitIn $t2 @("add", "notes.txt"))
+    [void](Invoke-GitIn $t2 @("commit", "-q", "-m", "notes"))
+    Set-Content -LiteralPath (Join-Path $t2 "Assets/logo.png") "not really a png"
+    [void](Invoke-GitIn $t2 @("add", "Assets/logo.png"))
+    $r = Invoke-Scaffold @("-ProjectPath", $t2, "-DryRun")
+    Check ($r.Output -match "LFS entries: yes" -and $r.Output -notmatch "WARN.*LFS") "a binary that is staged but not committed does not switch LFS off"
+
+    # A stray word must not become the prefix
+    $r = Invoke-Scaffold @("-ProjectPath", $c, "-Skip", "Data", "UI", "-DryRun")
+    Check ($r.ExitCode -ne 0 -and $r.Output -notmatch "Prefix\s+: UI") "a stray positional argument is an error, not a prefix"
+    $r = Invoke-Scaffold @("-ProjectPath", $c, "-Urp", "nope", "-DryRun")
+    Check ($r.ExitCode -ne 0) "rejects -Urp nope"
+
+    # Re-runs keep what the first run decided
+    $t3 = New-FakeProject "T3" '{"dependencies":{}}'
+    [void](Invoke-Scaffold @("-ProjectPath", $t3, "-Prefix", "Orbit", "-Skip", "UI", "-Product", "Orbit Run"))
+    $r = Invoke-Scaffold @("-ProjectPath", $t3)
+    Check ($r.ExitCode -eq 0 -and $r.Output -match "Prefix\s+: Orbit \(from" -and $r.Output -match "0 file\(s\) written") "a re-run without -Prefix finds the project's prefix"
+    Check (-not (Test-Path -LiteralPath (Join-Path $t3 "Assets/Scripts/UI")) -and $r.Output -match "WARN\s+Layer\(s\) UI have no asmdef") "a re-run without the first run's -Skip does not add the skipped layer"
+    Check ($r.Output -notmatch "the project's own document") "a re-run without -Product does not mistake the template's docs for the project's own"
+    Set-Content -LiteralPath (Join-Path $t3 "Assets/Scripts/Gameplay/Player.cs") "namespace Orbit.Gameplay { public class Player { } }"
+    Remove-Item -LiteralPath (Join-Path $t3 "Assets/Scripts/Core/EventBus.cs")
+    $r = Invoke-Scaffold @("-ProjectPath", $t3, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -match "Mode\s+: re-run on a project") "a grown project is still a re-run after one starter file was replaced"
+
+    # "Install Test Framework, then run the scaffold again" must hold on a project that has grown in between
+    $t4 = New-FakeProject "T4" '{"dependencies":{}}'
+    [void](Invoke-Scaffold @("-ProjectPath", $t4))
+    Set-Content -LiteralPath (Join-Path $t4 "Assets/Scripts/Gameplay/Player.cs") "namespace Game.Gameplay { public class Player { } }"
+    Set-Content -LiteralPath (Join-Path $t4 "Packages/manifest.json") $full
+    $r = Invoke-Scaffold @("-ProjectPath", $t4)
+    Check ($r.Output -match "Mode\s+: re-run" -and $r.Output -match "2 file\(s\) written" -and (Test-Path -LiteralPath (Join-Path $t4 "Assets/Scripts/Core/Tests/EditMode/EventBusTests.cs"))) "the test assembly is added on a later run even after the project has grown"
+
+    # Small things that crashed or misled
+    New-Item -ItemType Directory -Force (Join-Path $c "Library") | Out-Null
+    Set-Content -LiteralPath (Join-Path $c "Library/EditorInstance.json") '{ "process_id" : 99999999999, "version" : "6000.3.0f1" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $c, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -match "Editor\s+: not running on this project \(Library/EditorInstance\.json is left over") "an absurd process id in EditorInstance.json does not crash"
+    Remove-Item -LiteralPath (Join-Path $c "Library") -Recurse -Force
+    Check ($r.Output -match "(?m)^Scripts\s+: none outside the layer folders\r?$") "a new project says there are no scripts outside the layers"
+
+    $t5 = New-FakeProject "T5" $full
+    New-Item -ItemType Directory -Force (Join-Path $t5 "Assets/Code/Core") | Out-Null
+    Set-Content -LiteralPath (Join-Path $t5 "Assets/Code/Core/Game.Core.asmdef") '{ "name": "Game.Core" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $t5)
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "ERROR\s+An assembly with a layer's name already exists" -and -not (Test-Path -LiteralPath (Join-Path $t5 "Assets/Scripts"))) "an assembly of the same name elsewhere in Assets is refused"
+
+    $t6 = New-FakeProject "T6" $full
+    Set-Content -LiteralPath (Join-Path $t6 ".gitattributes") "*.unity merge=unityyamlmerge"
+    Set-Content -LiteralPath (Join-Path $t6 ".gitignore") "Library/`n/*.csproj`n*.sln*`n**/.claude/settings.local.json"
+    [void](Invoke-GitIn $t6 @("init", "-q"))
+    $r = Invoke-Scaffold @("-ProjectPath", $t6, "-Lfs", "on", "-DryRun")
+    Check ($r.Output -match "MERGE\s+\.gitattributes has no Git LFS entries") "-Lfs on with an existing .gitattributes without LFS says so"
+    Check ($r.Output -match "(?m)^MERGE\s+\.gitignore does not ignore: Temp/\s+Obj/\s+Logs/\s+UserSettings/\s+\.claude/launch\.json\r?$") "in a repository, git itself decides what .gitignore covers (/*.csproj, *.sln*, **/ forms count)"
+
+    if ($PSVersionTable.PSVersion.Major -lt 6) {
+        $deep = Join-Path $work ("L" * (200 - $work.Length))
+        New-Item -ItemType Directory -Force (Join-Path $deep "ProjectSettings"), (Join-Path $deep "Packages") | Out-Null
+        Set-Content -LiteralPath (Join-Path $deep "ProjectSettings/ProjectVersion.txt") "m_EditorVersion: 6000.3.0f1"
+        Set-Content -LiteralPath (Join-Path $deep "Packages/manifest.json") $full
+        $r = Invoke-Scaffold @("-ProjectPath", $deep)
+        Check ($r.ExitCode -ne 0 -and $r.Output -match "characters long, more than Windows PowerShell 5\.1 can write" -and -not (Test-Path -LiteralPath (Join-Path $deep "Assets"))) "a path too long for Windows PowerShell 5.1 is refused before anything is written"
+    }
+
+    # Dates do not follow the user's calendar
+    $t7 = New-FakeProject "T7" $full
+    $exe = (Get-Process -Id $PID).Path
+    $command = "try { [Threading.Thread]::CurrentThread.CurrentCulture = 'th-TH' } catch { }; & '$scaffold' -ProjectPath '$t7'"
+    [void](& $exe -NoProfile -ExecutionPolicy Bypass -Command $command 2>&1 | Out-String)
+    $year = (Get-Date).ToString("yyyy", [Globalization.CultureInfo]::InvariantCulture)
+    Check ((Read-Text $t7 "docs/workflow.md") -match "\*\*Created\*\* $year-") "the Created date is written in the Gregorian calendar whatever the user's culture"
 }
 finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

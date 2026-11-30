@@ -8,19 +8,23 @@
   Root of an existing Unity project (must contain ProjectSettings/ProjectVersion.txt).
 .PARAMETER Prefix
   PascalCase prefix for assembly names and root namespaces (Game -> Game.Core, Game.Gameplay, ...).
+  When omitted and the project already has Assets/Scripts/Core/<Prefix>.Core.asmdef, that prefix is used.
 .PARAMETER Product
   Product name for Player Settings. Omit to keep the project's current name (Apply Defaults then leaves it alone).
 .PARAMETER Company
   Company name for Player Settings. Omit to keep the project's current name.
 .PARAMETER Skip
-  Optional layers to leave out: Data, UI, Persistence (comma-separated or array).
+  Optional layers to leave out: Data, UI, Persistence (comma-separated).
 .PARAMETER Urp
-  true/false to force URP references on or off. Omit to auto-detect from Packages/manifest.json.
+  true/false to force URP references on or off. Omit to auto-detect from the package manifest.
 .PARAMETER FastPlayMode
   Opt in to fast Enter Play Mode: Apply Defaults turns Domain Reload off. Omit to keep Unity's default (reload on every Play).
 .PARAMETER DocsOnly
   For a project that already has code: write only the docs, rule files and git files. No folders, no asmdefs, no starter code.
   The docs are marked as adopted, so their rules do not override what the existing code does.
+.PARAMETER Adopted
+  Full scaffold on a project that already has its own scripts outside the layer folders: the rule docs are marked as adopted
+  (existing code wins where the two differ) and the naming rules stay out of .editorconfig. Implied by -DocsOnly.
 .PARAMETER CompositionRoot
   With -DocsOnly: the class name of the project's existing composition root, used in the docs instead of GameBootstrapper.
 .PARAMETER StableBranch
@@ -28,7 +32,7 @@
 .PARAMETER Lfs
   auto (default), on or off. auto leaves the Git LFS entries out of .gitattributes when the repository already has binaries committed without LFS.
 .PARAMETER NamingRules
-  auto (default), on or off. Whether .editorconfig carries the naming rules. auto: on, except with -DocsOnly, where existing code may follow another convention.
+  auto (default), on or off. Whether .editorconfig carries the naming rules. auto: on, except with -DocsOnly or -Adopted, where existing code may follow another convention.
 .PARAMETER DryRun
   Print what would be created without writing anything.
 
@@ -37,6 +41,7 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scaffold.ps1 -ProjectPath C:\Dev\OldGame -DocsOnly -CompositionRoot GameRoot -DryRun
 #>
+[CmdletBinding(PositionalBinding = $false)] # a stray word (as in "-Skip Data UI") must be an error, not a silent -Prefix
 param(
     [Parameter(Mandatory = $true)][string]$ProjectPath,
     [string]$Prefix = "Game",
@@ -46,6 +51,7 @@ param(
     [object]$Urp = $null,
     [switch]$FastPlayMode,
     [switch]$DocsOnly,
+    [switch]$Adopted,
     [string]$CompositionRoot = "",
     [string]$StableBranch = "",
     [string]$Lfs = "auto",
@@ -58,21 +64,50 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding $false
 $skillRoot = Split-Path -Parent $PSScriptRoot
 $templates = Join-Path $skillRoot "templates"
 
-# A refusal is an answer, not a crash: one plain line on stdout and exit code 1, with nothing written.
+# A refusal is an answer, not a crash: a plain message on stdout and exit code 1, with nothing written.
 function Stop-Scaffold([string]$message) {
     Write-Output "ERROR  $message"
     exit 1
 }
 
+# ---------- the skill's own files ----------
+# Starter code the scaffold writes (tests aside). Also how a project this skill set up earlier is recognised.
+$starterFiles = @("Core/EventBus.cs", "Core/IEventBus.cs", "Core/GameEvents.cs", "Bootstrap/GameBootstrapper.cs", "Editor/ProjectSetup/ApplyProjectSettings.cs")
+$requiredTemplates = @("gitattributes", "gitignore", "editorconfig", "AGENTS.md", "CLAUDE.md",
+    "docs/README.md", "docs/ARCHITECTURE_MAP.md", "docs/architecture-design.md", "docs/coding-guidelines.md", "docs/collaboration.md",
+    "docs/workflow.md", "docs/tasks/TEMPLATE.md", "claude/skills/ship-to-develop/SKILL.md", "code/Core/Tests/EditMode/EventBusTests.cs") +
+    @($starterFiles | ForEach-Object { "code/$_" })
+$missingTemplates = @($requiredTemplates | Where-Object { -not (Test-Path -LiteralPath (Join-Path $templates $_) -PathType Leaf) })
+if ($missingTemplates.Count -gt 0) {
+    Stop-Scaffold "The skill's templates are incomplete (missing under templates/: $($missingTemplates -join ', ')). Reinstall the skill. Nothing was written."
+}
+
 # ---------- validate ----------
 if (-not (Test-Path -LiteralPath $ProjectPath -PathType Container)) { Stop-Scaffold "Project folder not found: $ProjectPath" }
-$ProjectPath = (Resolve-Path -LiteralPath $ProjectPath).Path.TrimEnd('\', '/') # a trailing separator would cut the first letter off every reported path
+# ProviderPath, not Path: for a UNC or PSDrive location Path carries a provider prefix that .NET file calls reject.
+$ProjectPath = (Resolve-Path -LiteralPath $ProjectPath).ProviderPath.TrimEnd('\', '/') # a trailing separator would cut the first letter off every reported path
 if (-not (Test-Path -LiteralPath (Join-Path $ProjectPath "ProjectSettings/ProjectVersion.txt"))) {
     Stop-Scaffold "Not a Unity project (ProjectSettings/ProjectVersion.txt missing): $ProjectPath"
 }
+$assets = Join-Path $ProjectPath "Assets"
+$scripts = Join-Path $assets "Scripts"
+
+$prefixNote = ""
+if (-not $PSBoundParameters.ContainsKey("Prefix")) {
+    # No prefix given: use the one the project's assemblies already carry (an existing project, or a re-run), not the default.
+    $coreDir = Join-Path $scripts "Core"
+    $coreAsmdefs = @()
+    if (Test-Path -LiteralPath $coreDir -PathType Container) {
+        $coreAsmdefs = @(Get-ChildItem -LiteralPath $coreDir -File | Where-Object { $_.Name -cmatch '^[A-Z][A-Za-z0-9]*\.Core\.asmdef$' })
+    }
+    if ($coreAsmdefs.Count -eq 1) {
+        $Prefix = $coreAsmdefs[0].Name -replace '\.Core\.asmdef$', ''
+        $prefixNote = " (from Assets/Scripts/Core/$($coreAsmdefs[0].Name))"
+    }
+}
 if ($Prefix -cnotmatch '^[A-Z][A-Za-z0-9]*$') { Stop-Scaffold "Prefix must be PascalCase letters/digits: $Prefix" }
 # The prefix becomes a root namespace. These would collide with .NET or Unity's own (a namespace called Editor breaks every "class X : Editor").
-if (@("System", "Microsoft", "Mono", "NUnit", "Unity", "UnityEngine", "UnityEditor", "Editor") -contains $Prefix) {
+if (-not $prefixNote -and @("System", "Microsoft", "Mono", "NUnit", "Unity", "UnityEngine", "UnityEditor", "Editor") -contains $Prefix) {
     Stop-Scaffold "Prefix '$Prefix' is a namespace .NET or Unity already uses; pick the game's own name."
 }
 foreach ($v in @($Product, $Company)) {
@@ -88,6 +123,10 @@ $NamingRules = $NamingRules.Trim().ToLowerInvariant()
 foreach ($pair in @(@("Lfs", $Lfs), @("NamingRules", $NamingRules))) {
     if (@("auto", "on", "off") -notcontains $pair[1]) { Stop-Scaffold "-$($pair[0]) must be auto, on or off: $($pair[1])" }
 }
+# -Urp arrives as a string when called through "powershell -File", so parse it instead of casting.
+$urpGiven = ($null -ne $Urp -and "$Urp".Trim() -ne "")
+$urpText = "$Urp".Trim().ToLowerInvariant().TrimStart('$')
+if ($urpGiven -and @("true", "false", "1", "0", "yes", "no", "on", "off") -notcontains $urpText) { Stop-Scaffold "-Urp must be true or false: $Urp" }
 
 $Skip = @($Skip | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $skippable = @("Data", "UI", "Persistence")
@@ -107,22 +146,15 @@ function Has-Package([string]$name) { return $manifest -match ('"' + [regex]::Es
 $hasInput = Has-Package "com.unity.inputsystem"
 $hasUgui = Has-Package "com.unity.ugui"
 $hasTests = Has-Package "com.unity.test-framework"
-# -Urp arrives as a string when called through "powershell -File", so parse it instead of casting.
-if ($null -eq $Urp -or "$Urp" -eq "") { $useUrp = Has-Package "com.unity.render-pipelines.universal" }
-else { $useUrp = -not (@("false", "0", "no", "off", '$false') -contains "$Urp".Trim().ToLowerInvariant()) }
+$useUrp = if ($urpGiven) { @("true", "1", "yes", "on") -contains $urpText } else { Has-Package "com.unity.render-pipelines.universal" }
 
 $warnings = New-Object System.Collections.Generic.List[string]
-# Without the Test Framework the test assembly does not compile, and one assembly that does not compile blocks Play Mode and
-# every Editor menu, Apply Defaults included. Leave the tests out and say how to add them; a later run writes just those files.
 $writeTests = $hasTests
-if (-not $hasTests -and -not $DocsOnly) {
-    $warnings.Add("com.unity.test-framework is not installed: the Core.Tests assembly and EventBusTests were NOT written (they would not compile, which blocks the whole project). Install Test Framework, then run the scaffold again to add them.")
-}
 if ($DocsOnly) {
     $unused = @()
     if ($Product -or $Company) { $unused += "-Product/-Company (Player Settings are not touched; -Product only names the game in the docs)" }
     if ($FastPlayMode) { $unused += "-FastPlayMode" }
-    if ($null -ne $Urp -and "$Urp" -ne "") { $unused += "-Urp" }
+    if ($urpGiven) { $unused += "-Urp" }
     if ($unused.Count -gt 0) { $warnings.Add("No effect with -DocsOnly, which writes no settings menu and no asmdefs: $($unused -join '; ').") }
 }
 
@@ -143,22 +175,52 @@ $layers = [ordered]@{
     "Core.Tests"  = @{ Dir = "Core/Tests/EditMode"; Refs = @("UnityEngine.TestRunner", "UnityEditor.TestRunner", "Core"); EditorOnly = $true; Test = $true }
 }
 $ourLayers = @($layers.Keys)
-$assets = Join-Path $ProjectPath "Assets"
-$scripts = Join-Path $assets "Scripts"
 $codeTemplates = Join-Path $templates "code"
 $codeExtensions = @(".cs", ".asmdef", ".asmref")
 
-# Refuse to scaffold into layer folders that hold code this template did not write: a new asmdef would capture those scripts,
-# and starter code dropped next to them can collide with what is already there. A matching asmdef name is not proof of a re-run;
-# only the template's own files are. Such a project takes the -DocsOnly path instead.
-# (Filtered by extension here, not with -Include: Windows PowerShell 5.1 ignores -Include next to -LiteralPath, which would count
-#  the .meta files Unity writes beside every script as foreign code and refuse every re-run.)
+# ---------- whose code is in the layer folders? ----------
+# A file counts as the template's own by what it is, not by where it sits: an asmdef that declares the layer's assembly name,
+# a script that declares the namespace the template gives it. A project's own EventBus.cs at the same path is not ours.
+function Test-OurAsmdef([string]$layerName) {
+    $path = Join-Path $scripts "$($layers[$layerName].Dir)/$Prefix.$layerName.asmdef"
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
+    return [IO.File]::ReadAllText($path) -match ('"name"\s*:\s*"' + [regex]::Escape("$Prefix.$layerName") + '"')
+}
+$templateNamespaces = @{}
+Get-ChildItem -LiteralPath $codeTemplates -Recurse -File | ForEach-Object {
+    $text = [IO.File]::ReadAllText($_.FullName, [Text.Encoding]::UTF8).Replace("{{PREFIX}}", $Prefix)
+    if ($text -match '(?m)^\s*namespace\s+([\w.]+)') { $templateNamespaces[$_.FullName.Substring($codeTemplates.Length + 1).Replace('\', '/')] = $matches[1] }
+}
+function Test-OurCode([string]$rel) {
+    if (-not $templateNamespaces.ContainsKey($rel)) { return $false }
+    $path = Join-Path $scripts $rel
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
+    return [IO.File]::ReadAllText($path) -match ('(?m)^\s*namespace\s+' + [regex]::Escape($templateNamespaces[$rel]) + '\b')
+}
+
+$writeCode = -not $DocsOnly   # folders, asmdefs and starter code
+$grown = $false               # set up by this skill earlier and developed since
+$addTestsOnly = $false        # a grown project that never got its test assembly (Test Framework was missing at first)
 if (-not $DocsOnly) {
-    $ours = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-    foreach ($name in $layers.Keys) { [void]$ours.Add("$($layers[$name].Dir)/$Prefix.$name.asmdef") }
-    Get-ChildItem -LiteralPath $codeTemplates -Recurse -File | ForEach-Object {
-        [void]$ours.Add($_.FullName.Substring($codeTemplates.Length + 1).Replace('\', '/'))
+    # Set up by this skill before: its Core assembly and at least two of its starter files are in place.
+    $setUpEarlier = (Test-OurAsmdef "Core") -and (@($starterFiles | Where-Object { Test-OurCode $_ }).Count -ge 2)
+
+    # On such a project an optional layer without an asmdef was left out on purpose (-Skip the first time, or removed since).
+    # Writing its asmdef now would add an assembly nothing references.
+    if ($setUpEarlier) {
+        $leftOut = @($skippable | Where-Object { ($Skip -notcontains $_) -and -not (Test-Path -LiteralPath (Join-Path $scripts "$($layers[$_].Dir)/$Prefix.$_.asmdef")) })
+        if ($leftOut.Count -gt 0) {
+            $Skip = @($Skip) + $leftOut
+            $warnings.Add("Layer(s) $($leftOut -join ', ') have no asmdef in this project, which was set up earlier: treated as left out and not added now. To add one, create its asmdef and add it to the references of Bootstrap and Editor.")
+        }
     }
+
+    # Refuse to scaffold into layer folders that hold code this template did not write: a new asmdef would capture those scripts,
+    # and starter code dropped next to them can collide with what is already there. A matching asmdef name is not proof of a re-run.
+    # (Filtered by extension here, not with -Include: Windows PowerShell 5.1 ignores -Include next to -LiteralPath, which would count
+    #  the .meta files Unity writes beside every script as foreign code and refuse every re-run.)
+    $asmdefLayer = @{}
+    foreach ($name in $layers.Keys) { $asmdefLayer["$($layers[$name].Dir)/$Prefix.$name.asmdef"] = $name }
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     $occupied = @()
     foreach ($name in $layers.Keys) {
@@ -169,10 +231,24 @@ if (-not $DocsOnly) {
         foreach ($file in @(Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue)) {
             if ($codeExtensions -notcontains $file.Extension.ToLowerInvariant()) { continue }
             $rel = $file.FullName.Substring($scripts.Length + 1).Replace('\', '/')
-            if ($ours.Contains($rel) -or -not $seen.Add($rel)) { continue }
+            if (-not $seen.Add($rel)) { continue }
+            if ($asmdefLayer.ContainsKey($rel)) { if (Test-OurAsmdef $asmdefLayer[$rel]) { continue } }
+            elseif (Test-OurCode $rel) { continue }
             $foreign++
         }
         if ($foreign -gt 0) { $occupied += "Assets/Scripts/$($layers[$name].Dir) ($foreign script/assembly file(s) not from this template)" }
+    }
+    # Grown since it was set up: a re-run. Missing docs and rule files may still be added, but asmdefs and starter code are not
+    # written into a living codebase (a starter file that is missing there was most likely deleted on purpose).
+    if ($occupied.Count -gt 0 -and $setUpEarlier) {
+        $grown = $true
+        $writeCode = $false
+        $occupied = @()
+        # The one exception: the test assembly that could not be written the first time because Test Framework was missing.
+        $testsDir = Join-Path $scripts "Core/Tests"
+        $hasTestCode = (Test-Path -LiteralPath $testsDir -PathType Container) -and
+            (@(Get-ChildItem -LiteralPath $testsDir -Recurse -File | Where-Object { $codeExtensions -contains $_.Extension.ToLowerInvariant() }).Count -gt 0)
+        $addTestsOnly = $hasTests -and -not $hasTestCode -and (Test-OurCode "Core/EventBus.cs")
     }
     if ($occupied.Count -gt 0) {
         Stop-Scaffold ("Layer folder(s) already contain code; a new asmdef would capture it and starter code may collide with it:`n  " + ($occupied -join "`n  ") +
@@ -181,14 +257,74 @@ if (-not $DocsOnly) {
     }
 }
 
-# A type named exactly like the prefix makes every "<Prefix>.Something" inside the layers ambiguous between the type and the namespace.
-if (-not $DocsOnly -and (Test-Path -LiteralPath $assets -PathType Container)) {
-    $typePattern = '(?m)^\s*(?:(?:public|internal|private|protected|static|sealed|abstract|partial|readonly|ref)\s+)*(?:class|struct|enum|interface)\s+' + [regex]::Escape($Prefix) + '\b'
-    $clash = Get-ChildItem -LiteralPath $assets -Recurse -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.Extension -eq ".cs" -and $_.FullName -notmatch '[\\/](Packages|ThirdParty|Plugins)[\\/]' } |
-        Where-Object { [IO.File]::ReadAllText($_.FullName) -cmatch $typePattern } | Select-Object -First 1
+# Without the Test Framework the test assembly does not compile, and one assembly that does not compile blocks Play Mode and
+# every Editor menu, Apply Defaults included. Leave the tests out and say how to add them; a later run writes just those files.
+if ($writeCode -and -not $hasTests) {
+    $warnings.Add("com.unity.test-framework is not installed: the Core.Tests assembly and EventBusTests were NOT written (they would not compile, which blocks the whole project). Install Test Framework, then run the scaffold again to add them.")
+}
+
+# ---------- what else is in Assets ----------
+# Scripts outside the layer folders: the scaffold leaves them where they are (they stay in Assembly-CSharp), but the rule docs
+# should not claim to describe code they never saw. Counted here so the caller can decide (-Adopted); third-party and sample
+# folders are left out of the count.
+$rulesAdopted = [bool]($DocsOnly -or $Adopted)
+$outsideLine = if ($writeCode) { "none outside the layer folders" } else { "" }
+if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
+    # A folder that differs only in letter case ("Assets/scripts") is the same folder on Windows and macOS and another one on Linux.
+    $expectedFolders = New-Object System.Collections.Generic.List[object]
+    $expectedFolders.Add(@($assets, "Scripts"))
+    foreach ($name in $layers.Keys) { $expectedFolders.Add(@($scripts, $layers[$name].Dir.Split('/')[0])) }
+    foreach ($pair in $expectedFolders) {
+        if (-not (Test-Path -LiteralPath $pair[0] -PathType Container)) { continue }
+        $variant = @(Get-ChildItem -LiteralPath $pair[0] -Directory | Where-Object { $_.Name -ieq $pair[1] -and $_.Name -cne $pair[1] }) | Select-Object -First 1
+        if ($variant) {
+            Stop-Scaffold "A folder named '$($variant.Name)' exists where '$($pair[1])' is expected ($($variant.FullName.Substring($ProjectPath.Length + 1))). The two are one folder on Windows and macOS but two on Linux. Rename it to '$($pair[1])' first. Nothing was written."
+        }
+    }
+
+    $layerRoots = @($layers.Keys | ForEach-Object { "Assets/Scripts/$($layers[$_].Dir)/" })
+    $ourAssemblies = @($layers.Keys | Where-Object { $Skip -notcontains $_ } | ForEach-Object { "$Prefix.$_" })
+    $byFolder = @{}
+    $outside = 0
+    $clash = $null
+    $duplicates = @()
+    foreach ($file in @(Get-ChildItem -LiteralPath $assets -Recurse -File -ErrorAction SilentlyContinue)) {
+        $extension = $file.Extension.ToLowerInvariant()
+        if ($extension -ne ".cs" -and $extension -ne ".asmdef") { continue }
+        $rel = $file.FullName.Substring($ProjectPath.Length + 1).Replace('\', '/')
+        $inLayer = @($layerRoots | Where-Object { $rel.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
+        if ($extension -eq ".asmdef") {
+            # Unity refuses two assemblies with one name, wherever they sit.
+            if (-not $inLayer -and $ourAssemblies -contains $file.BaseName) { $duplicates += $rel }
+            continue
+        }
+        if ($inLayer -or $rel -match '^Assets/(Plugins|ThirdParty|TutorialInfo|Samples|TextMesh Pro|StreamingAssets)/') { continue }
+        $outside++
+        $parts = $rel.Split('/')
+        $folder = if ($parts.Count -ge 3) { "$($parts[0])/$($parts[1])" } else { "Assets" }
+        $byFolder[$folder] = 1 + [int]$byFolder[$folder]
+        # A type named exactly like the prefix makes "<Prefix>.Core" ambiguous. Unity wants a type's file named after it, so only that file is read.
+        if (-not $clash -and $file.BaseName -ceq $Prefix) {
+            $typePattern = '(?m)^\s*(?:(?:public|internal|private|protected|static|sealed|abstract|partial|readonly|ref)\s+)*(?:class|struct|enum|interface)\s+' + [regex]::Escape($Prefix) + '\b'
+            if ([IO.File]::ReadAllText($file.FullName) -cmatch $typePattern) { $clash = $rel }
+        }
+    }
+    if ($duplicates.Count -gt 0) {
+        Stop-Scaffold ("An assembly with a layer's name already exists outside the layer folders, and Unity refuses two assemblies with one name:`n  " + ($duplicates -join "`n  ") +
+            "`nNothing was written. Pick another -Prefix, or use -DocsOnly if this project already has its own structure.")
+    }
+    if ($outside -gt 0) {
+        $top = @($byFolder.GetEnumerator() | Sort-Object -Property Value -Descending | Select-Object -First 3 | ForEach-Object { "$($_.Key): $($_.Value)" }) -join ", "
+        $outsideLine = "$outside outside the layer folders ($top)"
+        # Not on a later run of a project whose rule docs already carry the adopted note.
+        $guidelines = Join-Path $ProjectPath "docs/coding-guidelines.md"
+        $alreadyAdopted = (Test-Path -LiteralPath $guidelines -PathType Leaf) -and ([IO.File]::ReadAllText($guidelines) -match 'Adopted into an existing project')
+        if (-not $rulesAdopted -and -not $alreadyAdopted) {
+            $warnings.Add("$outside script(s) already exist outside the layer folders ($top). If they are this project's own code, run with -Adopted: the rule docs are then marked as adopted (existing code wins where they differ) and the naming rules stay out of .editorconfig. Ignore this for third-party or sample code.")
+        }
+    }
     if ($clash) {
-        $warnings.Add("A type named '$Prefix' exists ($($clash.FullName.Substring($ProjectPath.Length + 1))): it clashes with the $Prefix.* namespaces. Scripts outside the layer folders then cannot write 'using $Prefix.Core;' (error CS0426: the compiler takes '$Prefix' for that type). Pick another -Prefix, or rename the type.")
+        $warnings.Add("A type named '$Prefix' exists ($clash): it clashes with the $Prefix.* namespaces. Scripts outside the layer folders then cannot write 'using $Prefix.Core;' (error CS0426: the compiler takes '$Prefix' for that type). Pick another -Prefix, or rename the type.")
     }
 }
 
@@ -197,28 +333,31 @@ $editorLine = "not running on this project"
 $instancePath = Join-Path $ProjectPath "Library/EditorInstance.json"
 if (Test-Path -LiteralPath $instancePath) {
     $instance = [IO.File]::ReadAllText($instancePath)
-    $editorPid = if ($instance -match '"process_id"\s*:\s*(\d+)') { [int]$matches[1] } else { 0 }
+    $editorPid = if ($instance -match '"process_id"\s*:\s*(\d{1,9})\b') { [int]$matches[1] } else { 0 }
     $editorVersion = if ($instance -match '"version"\s*:\s*"([^"]+)"') { $matches[1] } else { "version unknown" }
     $process = if ($editorPid -gt 0) { Get-Process -Id $editorPid -ErrorAction SilentlyContinue } else { $null }
-    if ($process -and $process.ProcessName -match 'Unity') {
-        $editorLine = "OPEN on this project (Unity $editorVersion, pid $editorPid). Work through that Editor: do not start another Editor or a batch-mode run on this project."
+    # Exactly "Unity": the id of a session that crashed may by now belong to Unity Hub or another Unity-named helper.
+    if ($process -and $process.ProcessName -match '^Unity(\.exe)?$') {
+        $editorLine = "OPEN on this project (Unity $editorVersion, pid $editorPid; an Editor window or a batch-mode run). Work through it or wait for it: do not start another Editor or batch-mode run on this project."
     }
     else { $editorLine = "not running on this project (Library/EditorInstance.json is left over from a session that did not exit cleanly)" }
 }
 
 # ---------- git (read-only: only to decide what the generated files should say) ----------
+# Only plumbing that reads. In particular no "git lfs ..." command: git-lfs writes to .git/config the first time it runs in a repository.
 $hasGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
 function Invoke-Git([string[]]$gitArgs) {
-    if (-not $hasGit) { return @{ Ok = $false; Lines = @() } }
+    if (-not $hasGit) { return @{ Ok = $false; Code = -1; Lines = @() } }
     $ErrorActionPreference = "Continue" # Windows PowerShell 5.1 turns native stderr into a terminating error under "Stop"
     $out = & git -C $ProjectPath -c core.quotepath=off @gitArgs 2>$null
-    return @{ Ok = ($LASTEXITCODE -eq 0); Lines = @($out | Where-Object { $_ }) }
+    return @{ Ok = ($LASTEXITCODE -eq 0); Code = $LASTEXITCODE; Lines = @($out | Where-Object { $_ }) }
 }
 $inRepo = (Invoke-Git @("rev-parse", "--is-inside-work-tree")).Ok
 if (-not $inRepo -and (Test-Path -LiteralPath (Join-Path $ProjectPath ".git"))) {
     $why = if ($hasGit) { "git could not read it" } else { "git is not on PATH" }
     $warnings.Add("This folder has a .git entry but $why, so the stable branch and the LFS state were not detected and defaults are used. Pass -StableBranch and -Lfs on|off to state them.")
 }
+$hasHead = $inRepo -and (Invoke-Git @("rev-parse", "--verify", "-q", "HEAD")).Ok
 
 function Get-StableBranch {
     if ($StableBranch) { return $StableBranch }
@@ -228,8 +367,11 @@ function Get-StableBranch {
         $name = $head.Lines[0] -replace '^origin/', ''
         if ($name -ne "develop") { return $name }
     }
-    foreach ($candidate in @("main", "master")) {
-        if ((Invoke-Git @("show-ref", "--verify", "--quiet", "refs/heads/$candidate")).Ok) { return $candidate }
+    # Local first, then origin: a fresh clone has only its default branch locally, and that may be develop.
+    foreach ($scope in @("refs/heads", "refs/remotes/origin")) {
+        foreach ($candidate in @("main", "master")) {
+            if ((Invoke-Git @("show-ref", "--verify", "--quiet", "$scope/$candidate")).Ok) { return $candidate }
+        }
     }
     # No main or master: a repository with no commits yet, or with a single branch, still names its stable branch through HEAD.
     $current = Invoke-Git @("symbolic-ref", "--short", "-q", "HEAD")
@@ -243,6 +385,12 @@ function Get-StableBranch {
     return "main"
 }
 $stable = Get-StableBranch
+if ($hasHead) {
+    $hasDevelop = (Invoke-Git @("show-ref", "--verify", "--quiet", "refs/heads/develop")).Ok -or (Invoke-Git @("show-ref", "--verify", "--quiet", "refs/remotes/origin/develop")).Ok
+    if (-not $hasDevelop) {
+        $warnings.Add("This repository has no develop branch. docs/collaboration.md and the ship-to-develop skill assume '$stable' + develop: create develop with the user's OK, or rewrite those two files for the branch flow the team uses.")
+    }
+}
 
 # Git LFS: adding LFS attributes to a repository whose binaries are already committed as plain files makes every one of them
 # show as modified. In that case leave the entries out and say so; routing them through LFS later is a deliberate migration.
@@ -250,20 +398,22 @@ $gitattributesTemplate = [IO.File]::ReadAllText((Join-Path $templates "gitattrib
 $useLfs = $true
 $lfsReason = ""
 if ($Lfs -eq "off") { $useLfs = $false; $lfsReason = "left out on request (-Lfs off)." }
-elseif ($Lfs -eq "auto" -and $inRepo) {
+elseif ($Lfs -eq "auto" -and $hasHead) {
     $extensions = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     foreach ($line in ($gitattributesTemplate -split "`r?`n")) {
         if ($line -match '^\*(\.\S+)\s+lfs\s*$') { [void]$extensions.Add($matches[1]) }
     }
-    $plain = 0
-    foreach ($file in (Invoke-Git @("ls-files")).Lines) {
+    # Committed files under this project, minus the ones the repository's attributes already route through LFS.
+    # Both lists are relative to the repository root: the repository may hold LFS files outside this project folder.
+    $lfsPaths = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($file in (Invoke-Git @("ls-files", "--full-name", ":(top,attr:filter=lfs)")).Lines) { [void]$lfsPaths.Add($file) }
+    $count = 0
+    foreach ($file in (Invoke-Git @("ls-tree", "-r", "--name-only", "--full-name", "HEAD")).Lines) {
         $dot = $file.LastIndexOf('.')
-        if ($dot -ge 0 -and $extensions.Contains($file.Substring($dot))) { $plain++ }
+        if ($dot -ge 0 -and $extensions.Contains($file.Substring($dot)) -and -not $lfsPaths.Contains($file)) { $count++ }
     }
-    $inLfs = (Invoke-Git @("lfs", "ls-files", "--name-only")).Lines.Count
-    if ($plain -gt $inLfs) {
+    if ($count -gt 0) {
         $useLfs = $false
-        $count = $plain - $inLfs
         $lfsReason = "$count binary file(s) are already committed without LFS in this repository. Routing them through LFS is a history migration (git lfs migrate), not just new attribute lines."
         $warnings.Add("Git LFS entries left out of .gitattributes: $count binary file(s) are already committed without LFS (they would all show as modified). Use -Lfs on to add them anyway.")
     }
@@ -272,11 +422,14 @@ elseif ($Lfs -eq "auto" -and $inRepo) {
 function Remove-LfsEntries([string]$text, [string]$reason) {
     $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
     $kept = New-Object System.Collections.Generic.List[string]
+    $noted = $false
     foreach ($line in ($text -split "`r?`n")) {
-        if ($line -match '^\[attr\]lfs\s') { $kept.Add("# Git LFS entries omitted: $reason"); continue }
+        if ($line -match '^\[attr\]lfs\s') { continue }
         if ($line -match '^[^#\s]\S*\s+lfs\s*$') { continue }
+        if (-not $noted -and $line -match '^# Define macros') { $kept.Add("# Git LFS entries omitted: $reason"); $kept.Add(""); $noted = $true }
         $kept.Add($line)
     }
+    if (-not $noted) { $kept.Insert(0, ""); $kept.Insert(0, "# Git LFS entries omitted: $reason") }
     # Drop section headers left with nothing under them, and the blank runs they leave behind.
     $out = New-Object System.Collections.Generic.List[string]
     for ($i = 0; $i -lt $kept.Count; $i++) {
@@ -291,7 +444,7 @@ function Remove-LfsEntries([string]$text, [string]$reason) {
 }
 
 # .editorconfig naming rules warn on every field that follows another convention, so an existing project gets them only on request.
-$useNaming = if ($NamingRules -eq "auto") { -not $DocsOnly } else { $NamingRules -eq "on" }
+$useNaming = if ($NamingRules -eq "auto") { -not $rulesAdopted } else { $NamingRules -eq "on" }
 function Remove-NamingRules([string]$text) {
     $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
     $out = New-Object System.Collections.Generic.List[string]
@@ -304,26 +457,24 @@ function Remove-NamingRules([string]$text) {
 
 # ---------- names used in the docs ----------
 # The docs need a name for the game even when Player Settings are left alone (-Product omitted): read the current one.
-function Get-ProductDisplay {
-    if ($Product) { return $Product }
+function Get-PlayerSetting([string]$key) {
     $settingsPath = Join-Path $ProjectPath "ProjectSettings/ProjectSettings.asset"
-    if (Test-Path -LiteralPath $settingsPath) {
-        $text = [IO.File]::ReadAllText($settingsPath)
-        if ($text -match '(?m)^\s*productName:[ \t]*(.+?)\s*$') {
-            $value = $matches[1]
-            if ($value.Length -ge 2 -and $value.StartsWith('"') -and $value.EndsWith('"')) {
-                $value = $value.Substring(1, $value.Length - 2)
-                try { $value = [regex]::Unescape($value) } catch { } # Unity writes non-ASCII names as \uXXXX
-            }
-            elseif ($value.Length -ge 2 -and $value.StartsWith("'") -and $value.EndsWith("'")) {
-                $value = $value.Substring(1, $value.Length - 2).Replace("''", "'")
-            }
-            if ($value.Trim()) { return $value.Trim() }
-        }
+    if (-not (Test-Path -LiteralPath $settingsPath)) { return "" }
+    $text = [IO.File]::ReadAllText($settingsPath)
+    if ($text -notmatch ('(?m)^\s*' + $key + ':[ \t]*(.+?)\s*$')) { return "" }
+    $value = $matches[1]
+    if ($value.Length -ge 2 -and $value.StartsWith('"') -and $value.EndsWith('"')) {
+        $value = $value.Substring(1, $value.Length - 2)
+        try { $value = [regex]::Unescape($value) } catch { } # Unity writes non-ASCII names as \uXXXX
     }
-    return (Split-Path -Leaf $ProjectPath)
+    elseif ($value.Length -ge 2 -and $value.StartsWith("'") -and $value.EndsWith("'")) {
+        $value = $value.Substring(1, $value.Length - 2).Replace("''", "'")
+    }
+    return $value.Trim()
 }
-$productDisplay = Get-ProductDisplay
+$currentProduct = Get-PlayerSetting "productName"
+$currentCompany = Get-PlayerSetting "companyName"
+$productDisplay = if ($Product) { $Product } elseif ($currentProduct) { $currentProduct } else { Split-Path -Leaf $ProjectPath }
 $compositionRootText = if (-not $DocsOnly) { '`GameBootstrapper`' } elseif ($CompositionRoot) { '`' + $CompositionRoot + '`' } else { "name it here once identified" }
 
 function Resolve-Ref([string]$r) {
@@ -361,23 +512,32 @@ function Build-Asmdef([string]$name, $def) {
 }
 
 # ---------- text helpers ----------
-$today = Get-Date -Format "yyyy-MM-dd"
+# Invariant culture: with a Thai or Arabic calendar as the user's culture, a plain Get-Date -Format would write the year 2569 or 1448.
+$today = (Get-Date).ToString("yyyy-MM-dd", [Globalization.CultureInfo]::InvariantCulture)
 function Fill([string]$text) {
     $text = $text.Replace("{{PREFIX}}", $Prefix).Replace("{{PRODUCT_DISPLAY}}", $productDisplay).Replace("{{PRODUCT}}", $Product).Replace("{{COMPANY}}", $Company)
     $text = $text.Replace("{{DATE}}", $today).Replace("{{STABLE_BRANCH}}", $stable).Replace("{{COMPOSITION_ROOT}}", $compositionRootText)
     return $text.Replace("{{DISABLE_DOMAIN_RELOAD}}", $(if ($FastPlayMode) { "true" } else { "false" }))
 }
 
-# Template lines ending in {{NEW}} belong to a freshly scaffolded project, lines ending in {{ADOPT}} to -DocsOnly.
-# The other mode's lines are dropped; the marker itself never reaches the output.
+# A template line may end in a marker that says when it applies; the marker never reaches the output.
+#   {{NEW}}           layers and starter code are part of this project (full scaffold, or a project this skill set up earlier)
+#   {{ADOPT}}         -DocsOnly: no layers or starter code were added
+#   {{EXISTING}}      the project has code of its own that the rules were not written from (-DocsOnly or -Adopted)
+#   {{EXISTING_NEW}}  -Adopted without -DocsOnly: starter code was added beside existing code
+#   {{NAMING}} / {{NO_NAMING}}  .editorconfig carries the naming rules, or not
+$modeKeeps = @{
+    "NEW" = (-not $DocsOnly); "ADOPT" = [bool]$DocsOnly; "EXISTING" = $rulesAdopted; "EXISTING_NEW" = [bool]($Adopted -and -not $DocsOnly)
+    "NAMING" = [bool]$useNaming; "NO_NAMING" = (-not $useNaming)
+}
+$modePattern = '\{\{(' + (@($modeKeeps.Keys) -join '|') + ')\}\}'
 function Select-Mode([string]$text) {
-    if ($text -notmatch '\{\{(NEW|ADOPT)\}\}') { return $text }
+    if ($text -notmatch $modePattern) { return $text }
     $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
-    $keep = if ($DocsOnly) { "ADOPT" } else { "NEW" }
     $out = New-Object System.Collections.Generic.List[string]
     foreach ($line in ($text -split "`r?`n")) {
-        if ($line -match '^(.*?)\s*\{\{(NEW|ADOPT)\}\}\s*$') {
-            if ($matches[2] -eq $keep) { $out.Add($matches[1]) }
+        if ($line -match ('^(.*?)\s*' + $modePattern + '\s*$')) {
+            if ($modeKeeps[$matches[2]]) { $out.Add($matches[1]) }
             continue
         }
         $out.Add($line)
@@ -385,12 +545,14 @@ function Select-Mode([string]$text) {
     return ($out -join $nl)
 }
 
-# Remove table rows / mermaid lines that mention a skipped layer (docs only).
+# Remove what mentions a skipped layer from the generated docs: its table rows and diagram lines, and its name in the
+# "References" cell of the rows that stay (the asmdefs written above no longer reference it).
 $mermaidIds = @{ "Data" = "DATA"; "UI" = "UI"; "Persistence" = "PERS" }
 function Strip-Skipped([string]$text) {
     if ($Skip.Count -eq 0) { return $text }
     $out = New-Object System.Collections.Generic.List[string]
     $inMermaid = $false
+    $rowStart = '^\|\s*`' + [regex]::Escape($Prefix) + '\.'
     foreach ($line in ($text -split "`n")) {
         if ($line -match '^```mermaid') { $inMermaid = $true }
         elseif ($inMermaid -and $line -match '^```') { $inMermaid = $false }
@@ -399,7 +561,15 @@ function Strip-Skipped([string]$text) {
             if ($line -match ('^\|\s*`' + [regex]::Escape("$Prefix.$s") + '`')) { $drop = $true }
             if ($inMermaid -and $line -match ('\b' + $mermaidIds[$s] + '\b')) { $drop = $true }
         }
-        if (-not $drop) { $out.Add($line) }
+        if ($drop) { continue }
+        if ($line -match $rowStart) {
+            $cells = $line -split '\|'
+            $last = $cells.Count - 1
+            while ($last -gt 0 -and $cells[$last].Trim() -eq "") { $last-- }
+            foreach ($s in $Skip) { $cells[$last] = $cells[$last] -creplace (',\s*' + $s + '\b'), '' }
+            $line = $cells -join '|'
+        }
+        $out.Add($line)
     }
     return ($out -join "`n")
 }
@@ -422,20 +592,41 @@ function Get-MergeNote([string]$rel, [string]$existing) {
         "AGENTS.md" { if ($existing -notmatch 'coding-guidelines\.md') { return "does not point to the new docs (docs/coding-guidelines.md, collaboration.md, workflow.md)" } }
         "CLAUDE.md" { if ($existing -notmatch 'AGENTS\.md') { return "does not import AGENTS.md" } }
         "docs/README.md" { if ($existing -notmatch 'coding-guidelines\.md') { return "does not list the new documents" } }
-        ".gitattributes" { if ($existing -notmatch 'unityyamlmerge') { return "has no Unity smart-merge entries; the template was not merged in" } }
+        ".gitattributes" {
+            $gaps = @()
+            if ($existing -notmatch 'unityyamlmerge') { $gaps += "no Unity smart-merge entries" }
+            if ($useLfs -and $existing -notmatch '(?m)^[^#\r\n]*\blfs\b') { $gaps += "no Git LFS entries" }
+            if ($gaps.Count -gt 0) { return "has $($gaps -join ' and '); the template was not merged in" }
+        }
         ".gitignore" {
             # Compare by what is ignored, not line by line: a hand-written "Library/" covers the template's "/[Ll]ibrary/".
-            $lines = @($existing -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith("#") })
-            $uncovered = @()
-            # "/[Uu]ser[Ss]ettings/", "UserSettings/" and "usersettings/**" all reduce to "usersettings".
-            $folders = @($lines | ForEach-Object { ($_ -replace '\[(\w)\w\]', '$1').Trim('/', '*').ToLowerInvariant() })
-            foreach ($dir in @("Library", "Temp", "Obj", "Logs", "UserSettings")) {
-                if ($folders -notcontains $dir.ToLowerInvariant()) { $uncovered += "$dir/" }
+            $probes = [ordered]@{
+                "Library/" = "Library/probe"; "Temp/" = "Temp/probe"; "Obj/" = "obj/probe"; "Logs/" = "Logs/probe"; "UserSettings/" = "UserSettings/probe"
+                "*.csproj" = "probe.csproj"; "*.sln" = "probe.sln"
+                ".claude/settings.local.json" = ".claude/settings.local.json"; ".claude/launch.json" = ".claude/launch.json"
             }
-            foreach ($literal in @("*.csproj", "*.sln")) { if ($lines -notcontains $literal) { $uncovered += $literal } }
-            $wholeClaudeDir = [bool]($lines | Where-Object { $_ -match '^/?\.claude/?\**$' })
-            foreach ($file in @(".claude/settings.local.json", ".claude/launch.json")) {
-                if (-not $wholeClaudeDir -and -not ($lines | Where-Object { $_.TrimStart('/') -eq $file })) { $uncovered += $file }
+            $uncovered = @()
+            $asked = $false
+            if ($inRepo) {
+                # git itself answers (reading only; the user's global excludes are left out so the answer holds for teammates too).
+                $asked = $true
+                foreach ($label in $probes.Keys) {
+                    $answer = Invoke-Git @("-c", "core.excludesFile=", "check-ignore", "-q", "--no-index", $probes[$label])
+                    if ($answer.Code -eq 1) { $uncovered += $label }
+                    elseif ($answer.Code -ne 0) { $asked = $false; $uncovered = @(); break }
+                }
+            }
+            if (-not $asked) {
+                # No repository to ask: reduce "/[Uu]ser[Ss]ettings/", "UserSettings/" and "**/usersettings/**" to "usersettings".
+                $entries = @($existing -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith("#") } |
+                    ForEach-Object { (($_ -replace '\[(\w)\w\]', '$1') -replace '^(\*\*/|/)+', '').TrimEnd('/', '*').ToLowerInvariant() })
+                $wholeClaudeDir = $entries -contains ".claude"
+                foreach ($label in $probes.Keys) {
+                    $wanted = $label.TrimEnd('/').ToLowerInvariant()
+                    if ($entries -contains $wanted) { continue }
+                    if ($label.StartsWith(".claude/") -and $wholeClaudeDir) { continue }
+                    $uncovered += $label
+                }
             }
             if ($uncovered.Count -gt 0) { return "does not ignore: " + ($uncovered -join "  ") }
         }
@@ -449,17 +640,19 @@ $ops = New-Object System.Collections.Generic.List[object]
 function Ensure-Dir([string]$path) { $ops.Add(@{ Kind = "dir"; Path = $path }) }
 function Write-NewFile([string]$path, [string]$content) { $ops.Add(@{ Kind = "file"; Path = $path; Content = $content }) }
 
-if (-not $DocsOnly) {
+if ($writeCode) {
     # 1. asset folders
     foreach ($d in @("Art", "Audio", "Data", "Materials", "Prefabs", "Scenes", "Settings", "Shaders", "ThirdParty")) {
         Ensure-Dir (Join-Path $assets $d)
     }
-
+}
+if ($writeCode -or $addTestsOnly) {
     # 2. asmdefs
     foreach ($name in $layers.Keys) {
         if ($Skip -contains $name) { continue }
         $def = $layers[$name]
         if ($def.Test -and -not $writeTests) { continue }
+        if ($addTestsOnly -and -not $def.Test) { continue }
         $dir = Join-Path $scripts $def.Dir
         Ensure-Dir $dir
         Write-NewFile (Join-Path $dir "$Prefix.$name.asmdef") (Build-Asmdef $name $def)
@@ -481,25 +674,34 @@ foreach ($m in $map) {
     Write-NewFile (Join-Path $ProjectPath $m.Dst) $text
 }
 
-function Copy-Tree([string]$srcRoot, [string]$dstRoot, [bool]$isDocs) {
+function Copy-Tree([string]$srcRoot, [string]$dstRoot, [bool]$isDocs, [bool]$testsOnly) {
     Get-ChildItem -LiteralPath $srcRoot -Recurse -File | ForEach-Object {
         $rel = $_.FullName.Substring($srcRoot.Length + 1)
-        if (-not $writeTests -and $rel -match '(^|[\\/])Tests[\\/]') { return }
+        $isTestFile = $rel -match '(^|[\\/])Tests[\\/]'
+        if ($isTestFile -and -not $writeTests) { return }
+        if ($testsOnly -and -not $isTestFile) { return }
         $text = Render ([IO.File]::ReadAllText($_.FullName, [Text.Encoding]::UTF8)) $isDocs
         Write-NewFile (Join-Path $dstRoot $rel) $text
     }
 }
-Copy-Tree (Join-Path $templates "docs") (Join-Path $ProjectPath "docs") $true
-if (-not $DocsOnly) { Copy-Tree $codeTemplates $scripts $false }
-Copy-Tree (Join-Path $templates "claude") (Join-Path $ProjectPath ".claude") $false
+Copy-Tree (Join-Path $templates "docs") (Join-Path $ProjectPath "docs") $true $false
+if ($writeCode) { Copy-Tree $codeTemplates $scripts $false $false }
+elseif ($addTestsOnly) { Copy-Tree $codeTemplates $scripts $false $true }
+Copy-Tree (Join-Path $templates "claude") (Join-Path $ProjectPath ".claude") $false $false
 
-# A file where a folder has to go (or the reverse) would stop the run halfway. Refuse before writing anything.
+# A file where a folder has to go (or the reverse), or a path Windows PowerShell 5.1 cannot write, would stop the run halfway.
+# Refuse before writing anything.
 $blocked = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+$legacyPathLimit = ($PSVersionTable.PSVersion.Major -lt 6)
 foreach ($op in $ops) {
+    $relPath = $op.Path.Substring($ProjectPath.Length + 1)
     if ($op.Kind -eq "file" -and (Test-Path -LiteralPath $op.Path -PathType Container)) {
-        [void]$blocked.Add("$($op.Path.Substring($ProjectPath.Length + 1)) is a folder where a file is expected")
+        [void]$blocked.Add("$relPath is a folder where a file is expected")
     }
     $folder = if ($op.Kind -eq "dir") { $op.Path } else { [IO.Path]::GetDirectoryName($op.Path) }
+    if ($legacyPathLimit -and -not (Test-Path -LiteralPath $op.Path) -and ($op.Path.Length -ge 260 -or $folder.Length -ge 248)) {
+        [void]$blocked.Add("$relPath would be $($op.Path.Length) characters long, more than Windows PowerShell 5.1 can write. Move the project to a shorter path, or run the scaffold with PowerShell 7 (pwsh)")
+    }
     while ($folder -and $folder.Length -gt $ProjectPath.Length) {
         if (Test-Path -LiteralPath $folder -PathType Leaf) {
             [void]$blocked.Add("$($folder.Substring($ProjectPath.Length + 1)) is a file where a folder is expected")
@@ -509,52 +711,76 @@ foreach ($op in $ops) {
     }
 }
 if ($blocked.Count -gt 0) {
-    Stop-Scaffold ("Cannot write here:`n  " + (@($blocked) -join "`n  ") + "`nNothing was written. Rename or move these, then run again.")
+    Stop-Scaffold ("Cannot write here:`n  " + (@($blocked) -join "`n  ") + "`nNothing was written.")
 }
 
 # ---------- write ----------
 if ($DryRun) { Write-Output "[dry run] nothing is written" }
 Write-Output "Project : $ProjectPath"
+$modeLabel = if ($DocsOnly) { "docs only (existing project: no folders, asmdefs or starter code)" }
+    elseif ($grown -and $addTestsOnly) { "re-run on a project this skill set up earlier (only missing docs and rule files are written, plus the test assembly it never got; other asmdefs and code are left as they are)" }
+    elseif ($grown) { "re-run on a project this skill set up earlier (only missing docs and rule files are written; asmdefs and starter code are left as they are)" }
+    elseif ($Adopted) { "full scaffold beside existing code (rule docs marked as adopted)" }
+    else { "full scaffold" }
+Write-Output "Mode    : $modeLabel"
 $productLabel = if ($Product) { $Product } else { "(keep current: $productDisplay)" }
-$companyLabel = if ($Company) { $Company } else { "(keep current)" }
-Write-Output "Mode    : $(if ($DocsOnly) { 'docs only (existing project: no folders, asmdefs or starter code)' } else { 'full scaffold' })"
-Write-Output "Prefix  : $Prefix   Product: $productLabel   Company: $companyLabel"
-Write-Output "URP     : $useUrp   Skip: $(if ($Skip.Count) { $Skip -join ', ' } else { '(none)' })   Fast Play Mode: $([bool]$FastPlayMode)"
+$companyLabel = if ($Company) { $Company } elseif ($currentCompany) { "(keep current: $currentCompany)" } else { "(keep current)" }
+if ($DocsOnly) {
+    Write-Output "Prefix  : $Prefix$prefixNote   Game name in the docs: $productDisplay"
+    Write-Output "Docs    : composition root $(if ($CompositionRoot) { $CompositionRoot } else { '(not named)' })"
+}
+else {
+    Write-Output "Prefix  : $Prefix$prefixNote   Product: $productLabel   Company: $companyLabel"
+    Write-Output "URP     : $useUrp   Skip: $(if ($Skip.Count) { $Skip -join ', ' } else { '(none)' })   Fast Play Mode: $([bool]$FastPlayMode)"
+}
+if ($outsideLine) { Write-Output "Scripts : $outsideLine" }
 Write-Output "Git     : stable branch '$stable'   LFS entries: $(if ($useLfs) { 'yes' } else { 'no' })   Naming rules in .editorconfig: $(if ($useNaming) { 'yes' } else { 'no' })"
 Write-Output "Editor  : $editorLine"
 Write-Output ""
 
 $created = 0; $skipped = 0
 $merges = New-Object System.Collections.Generic.List[string]
-foreach ($op in $ops) {
-    $rel = $op.Path.Substring($ProjectPath.Length + 1)
-    if ($op.Kind -eq "dir") {
-        if (Test-Path -LiteralPath $op.Path) { continue }
-        Write-Output "DIR    $rel"
-        if (-not $DryRun) { New-Item -ItemType Directory -Force -Path $op.Path | Out-Null }
-        continue
-    }
-    if (Test-Path -LiteralPath $op.Path) {
-        $skipped++
-        $key = $rel.Replace('\', '/')
-        $existing = [IO.File]::ReadAllText($op.Path)
-        # Under docs/, a file with the same name but another title is the project's own document, not an earlier copy of the template's.
-        $isOwn = $key.StartsWith("docs/") -and $key -ne "docs/README.md" -and (First-Line $existing) -ne (First-Line $op.Content)
-        if ($isOwn) { Write-Output "SKIP   $rel (exists: the project's own document, the template's version was not written)" }
-        else { Write-Output "SKIP   $rel (exists)" }
-        $note = Get-MergeNote $key $existing
-        if ($note) {
-            Write-Output "MERGE  $rel $note"
-            $merges.Add("$rel - $note")
+try {
+    foreach ($op in $ops) {
+        $rel = $op.Path.Substring($ProjectPath.Length + 1)
+        if ($op.Kind -eq "dir") {
+            if (Test-Path -LiteralPath $op.Path) { continue }
+            Write-Output "DIR    $rel"
+            if (-not $DryRun) { New-Item -ItemType Directory -Force -Path $op.Path | Out-Null }
+            continue
         }
-        continue
+        if (Test-Path -LiteralPath $op.Path) {
+            $skipped++
+            $key = $rel.Replace('\', '/')
+            $existing = [IO.File]::ReadAllText($op.Path)
+            # Under docs/, a file with the same name but another title is the project's own document, not an earlier copy of the
+            # template's. The game's name in a title may have changed since, so it is not part of the comparison.
+            $isOwn = $false
+            if ($key.StartsWith("docs/") -and $key -ne "docs/README.md") {
+                $titlePattern = '^' + [regex]::Escape((First-Line $op.Content)).Replace([regex]::Escape($productDisplay), '.*') + '$'
+                $isOwn = (First-Line $existing) -notmatch $titlePattern
+            }
+            if ($isOwn) { Write-Output "SKIP   $rel (exists: the project's own document, the template's version was not written)" }
+            else { Write-Output "SKIP   $rel (exists)" }
+            $note = Get-MergeNote $key $existing
+            if ($note) {
+                Write-Output "MERGE  $rel $note"
+                $merges.Add("$rel - $note")
+            }
+            continue
+        }
+        Write-Output "WRITE  $rel"
+        $created++
+        if (-not $DryRun) {
+            New-Item -ItemType Directory -Force -Path ([IO.Path]::GetDirectoryName($op.Path)) | Out-Null
+            [IO.File]::WriteAllText($op.Path, $op.Content, $utf8NoBom)
+        }
     }
-    Write-Output "WRITE  $rel"
-    $created++
-    if (-not $DryRun) {
-        New-Item -ItemType Directory -Force -Path ([IO.Path]::GetDirectoryName($op.Path)) | Out-Null
-        [IO.File]::WriteAllText($op.Path, $op.Content, $utf8NoBom)
-    }
+}
+catch {
+    Write-Output "ERROR  Stopped while writing, after $created file(s): $($_.Exception.Message)"
+    Write-Output "       No existing file was changed. Fix the cause and run again: it writes only what is still missing."
+    exit 1
 }
 
 # ---------- summary ----------
@@ -565,9 +791,10 @@ if ($merges.Count -gt 0) {
     Write-Output "Merge by hand (existing files are never changed by this script):"
     foreach ($m in $merges) { Write-Output "  $m" }
 }
-if ($DocsOnly) {
-    Write-Output "Next   : check the adopted rules against the existing code (the 'Adopted' block at the top of docs/coding-guidelines.md), then merge the files listed above."
-}
-else {
-    Write-Output "Next   : let Unity compile, then run Tools > Project Setup > Apply Defaults and the EditMode tests."
-}
+$next = @()
+if ($rulesAdopted) { $next += "check the adopted rules against the existing code (the 'Adopted' table at the top of docs/coding-guidelines.md)" }
+if ($merges.Count -gt 0) { $next += "merge the files listed above" }
+if ($writeCode) { $next += "let Unity compile, run Tools > Project Setup > Apply Defaults, save the project (File > Save Project) and run the EditMode tests" }
+elseif ($addTestsOnly) { $next += "let Unity compile and run the EditMode tests" }
+if ($next.Count -eq 0) { $next += "nothing to compile or apply" }
+Write-Output "Next   : $($next -join '; then ')."

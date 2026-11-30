@@ -20,7 +20,7 @@
 - (task-specific additions)
 
 ## Done when
-- No compile errors (by code inspection); if Core changed, EditMode tests added and passing
+- No compile errors (by code inspection); if Core changed, EditMode tests added (the main session runs them after merging)
 - (feature-specific conditions)
 
 ## Result (filled in by whoever did the work)

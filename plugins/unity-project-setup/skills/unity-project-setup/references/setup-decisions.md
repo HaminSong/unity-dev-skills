@@ -37,6 +37,8 @@ For a project that already has code, whether it sits in `Assembly-CSharp` or in 
 3. **Git follows the repository.** The stable branch name is read from the repository. LFS entries are left out when binaries are already committed without LFS; moving them into LFS is a history migration the user must ask for.
 4. **Starter code is not added.** `-DocsOnly` writes no `EventBus`, no composition root and no settings menu. A project that wants the event bus copies it from `templates/code/Core/` as a decision of its own, with its tests.
 
+A project whose own scripts all sit *outside* the layer folders can take the full scaffold instead: the layers are created empty beside the old code, which stays in `Assembly-CSharp`. Pass `-Adopted` so the rule docs are marked the same way, and work through the same table.
+
 Moving existing scripts into the layers is a separate, later piece of work:
 
 1. **Map before moving.** Show a table assigning every script to a layer and get approval. Do not move files yet.

@@ -13,7 +13,7 @@ Asking for this skill approves committing and merging into the local `develop`. 
 - Stage **only the files you changed during this task (this conversation)**. Never `git add -A` or `git add .`.
 - The working tree usually contains changes from the user or other agents. Unless the task is about them, **do not stage**:
   - `Packages/`, `Assets/ThirdParty/`, binary assets you did not set out to change (fonts, textures, audio)
-  - `.claude/`, temporary captures and recordings, scratch files
+  - local agent settings (`.claude/settings.local.json`, `.claude/launch.json`), temporary captures and recordings, scratch files
 - If you are unsure whether you changed a file, list it and ask. If a file you changed also contains someone else's edits (check with `git diff`), ask.
 - For every new `.cs` file, stage its `.meta` too.
 
@@ -23,7 +23,7 @@ Update the `docs/` pages related to this task to the current state and stage the
 
 ## 3. Tests (when Core changed)
 
-If anything under `Assets/Scripts/Core/` changed, run the EditMode tests. Otherwise just confirm there are no compile errors.
+If anything under `Assets/Scripts/Core/` changed, run the EditMode tests (how: `docs/coding-guidelines.md` §5). Otherwise just confirm there are no compile errors.
 
 Before running tests:
 - Make sure the Editor is not in Play Mode. If it is, it may be someone else's session — wait or ask; do not stop it.

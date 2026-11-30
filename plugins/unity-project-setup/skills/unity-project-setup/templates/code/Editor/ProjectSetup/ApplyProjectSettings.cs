@@ -5,7 +5,7 @@ namespace {{PREFIX}}.Editor.ProjectSetup
 {
     /// <summary>
     /// Applies the settings this project's workflow depends on, through the Editor API (Tools > Project Setup > Apply Defaults).
-    /// Only version-control settings, plus product/company names when they were given at scaffold time, are applied. Game-specific choices — screen orientation, input handling,
+    /// Only version-control settings, product/company names when they were given at scaffold time, and fast Enter Play Mode when it was chosen, are applied. Game-specific choices — screen orientation, input handling,
     /// color space, target platforms — are left to the project and are never changed here.
     /// ProjectSettings/*.asset files are deliberately not copied: their format changes between Unity versions, so overwriting them breaks settings or is silently ignored.
     /// Safe to run repeatedly.
@@ -41,7 +41,9 @@ namespace {{PREFIX}}.Editor.ProjectSetup
 
             // Writing settings to disk is left to Unity (File > Save Project, or on Editor exit). AssetDatabase.SaveAssets() is not called:
             // it would also save other assets the user is editing.
-            Log("Done — use File > Save Project to write the settings files. Orientation, input handling and color space were not changed.");
+            Log(Application.isBatchMode
+                ? "Done — the settings files are written when this batch-mode run quits. Orientation, input handling and color space were not changed."
+                : "Done — use File > Save Project to write the settings files. Orientation, input handling and color space were not changed.");
         }
 
         /// <summary>Only when fast Play Mode was chosen: enables Enter Play Mode Options with Domain Reload disabled (Scene Reload stays on). Set via serialized properties because the API name differs across versions.</summary>

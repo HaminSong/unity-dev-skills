@@ -2,8 +2,8 @@
 
 - **Created** {{DATE}}
 - **Purpose** How the code is split into layers, why, and when the structure should grow. What the code actually looks like today (class lists, flows) lives in [ARCHITECTURE_MAP.md](ARCHITECTURE_MAP.md).
-{{ADOPT}}
-> **Adopted into an existing project ({{DATE}}).** This document came from a template and describes the template's target structure, not this project's code. Where the two differ, the existing code wins until the user decides otherwise: do not restructure toward this document on your own. Rewrite each section to match the project as it is checked.{{ADOPT}}
+{{EXISTING}}
+> **Adopted into an existing project ({{DATE}}).** This document came from a template and describes the template's target structure, not this project's code. Where the two differ, the existing code wins until the user decides otherwise: do not restructure toward this document on your own. Statements found to be false for this project are corrected in place; anything not yet checked is still the template's.{{EXISTING}}
 
 ## 1. Principles
 

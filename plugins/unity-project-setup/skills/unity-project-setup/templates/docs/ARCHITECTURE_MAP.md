@@ -1,7 +1,7 @@
 # {{PRODUCT_DISPLAY}} — Architecture map
 
 - **Created** {{DATE}}
-- **Purpose** Shows how the code on `develop` is structured today and how a session flows. This is a structural map, not a progress log. Principles and reasons live in [architecture-design.md](architecture-design.md).
+- **Purpose** Shows how the code is structured today and how a session flows. This is a structural map, not a progress log. Principles and reasons live in [architecture-design.md](architecture-design.md).
 - When you add or move a class, update the tables here in the same change.
 
 ## 1. Glossary
@@ -14,7 +14,7 @@
 
 | Assembly | Current contents |
 |---|---|
-| `{{PREFIX}}.Core` | `IEventBus`, `EventBus`, `IGameEvent` (`GameEvents.cs`) |{{NEW}}
+| `{{PREFIX}}.Core` | `IEventBus`, `EventBus`, `IGameEvent` and `GameBootedEvent` (`GameEvents.cs`) |{{NEW}}
 | `{{PREFIX}}.Data` | (empty) |{{NEW}}
 | `{{PREFIX}}.Gameplay` | (empty) |{{NEW}}
 | `{{PREFIX}}.UI` | (empty) |{{NEW}}
