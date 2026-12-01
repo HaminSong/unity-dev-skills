@@ -359,6 +359,23 @@ try {
     Set-Content -LiteralPath (Join-Path $t4 "Packages/manifest.json") $full
     $r = Invoke-Scaffold @("-ProjectPath", $t4)
     Check ($r.Output -match "Mode\s+: re-run" -and $r.Output -match "2 file\(s\) written" -and (Test-Path -LiteralPath (Join-Path $t4 "Assets/Scripts/Core/Tests/EditMode/EventBusTests.cs"))) "the test assembly is added on a later run even after the project has grown"
+    # Not when the project has made a test assembly of that name itself in the meantime, or an .asmref names it: two assemblies with one name
+    foreach ($case in @(@("T4b", "Assets/Tests/Own.asmdef", '{ "name": "Game.Core.Tests" }', "an asmdef"), @("T4c", "Packages/com.example.kit/Tests/Kit.asmref", '{ "reference": "Game.Core.Tests" }', "an .asmref"), @("T4d", "Assets/Old~/Own.asmdef", '{ "name": "Game.Core.Tests" }', $null))) {
+        $t4x = New-FakeProject $case[0] '{"dependencies":{}}'
+        [void](Invoke-Scaffold @("-ProjectPath", $t4x))
+        Set-Content -LiteralPath (Join-Path $t4x "Assets/Scripts/Gameplay/Player.cs") "namespace Game.Gameplay { public class Player { } }"
+        New-Item -ItemType Directory -Force (Split-Path -Parent (Join-Path $t4x $case[1])) | Out-Null
+        Set-Content -LiteralPath (Join-Path $t4x $case[1]) $case[2]
+        Set-Content -LiteralPath (Join-Path $t4x "Packages/manifest.json") $full
+        $r = Invoke-Scaffold @("-ProjectPath", $t4x)
+        $added = Test-Path -LiteralPath (Join-Path $t4x "Assets/Scripts/Core/Tests/EditMode/Game.Core.Tests.asmdef")
+        if ($case[3]) {
+            Check ($r.ExitCode -eq 0 -and -not $added -and $r.Output -match "WARN.*test assembly was NOT added" -and $r.Output -match [regex]::Escape((Split-Path -Leaf $case[1])) -and $r.Output -notmatch "plus the test assembly") "on a grown project the late test assembly is left out when $($case[3]) elsewhere already uses its name"
+        }
+        else {
+            Check ($r.ExitCode -eq 0 -and $added -and $r.Output -notmatch "NOT added") "an asmdef of that name in a folder Unity does not import does not hold the late test assembly back"
+        }
+    }
 
     # Small things that crashed or misled
     New-Item -ItemType Directory -Force (Join-Path $c "Library") | Out-Null
@@ -429,6 +446,63 @@ try {
     $r = Invoke-Scaffold @("-ProjectPath", $u2, "-DryRun")
     Check ($r.ExitCode -ne 0 -and $r.Output -match "Kit\.asmdef \(assembly name 'Game\.Gameplay'\)") "an embedded package that declares a layer's assembly name is refused"
 
+    # An .asmref hands its folder's scripts to the assembly it names: one that names a layer about to be created is refused
+    $u3 = New-FakeProject "U3" $full
+    New-Item -ItemType Directory -Force (Join-Path $u3 "Assets/Legacy"), (Join-Path $u3 "Assets/Vendor") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u3 "Assets/Legacy/Legacy.asmref") '{ "reference": "Orbit.Core" }'
+    Set-Content -LiteralPath (Join-Path $u3 "Assets/Legacy/Old.cs") "public class Old { }"
+    Set-Content -LiteralPath (Join-Path $u3 "Assets/Vendor/Kit.asmref") '{ "reference": "GUID:0123456789abcdef0123456789abcdef" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $u3, "-Prefix", "Orbit")
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "ERROR\s+An assembly reference file" -and $r.Output -match "Legacy\.asmref \(reference 'Orbit\.Core'\)" -and $r.Output -notmatch "Kit\.asmref" -and -not (Test-Path -LiteralPath (Join-Path $u3 "Assets/Scripts")) -and -not (Test-Path -LiteralPath (Join-Path $u3 "docs"))) "an .asmref that names a layer's assembly is refused, with nothing written"
+    $r = Invoke-Scaffold @("-ProjectPath", $u3, "-Prefix", "Other", "-DryRun")
+    Check ($r.ExitCode -eq 0) "the same .asmref does not block another prefix"
+    $u4 = New-FakeProject "U4" $full
+    New-Item -ItemType Directory -Force (Join-Path $u4 "Packages/com.example.kit/Runtime") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u4 "Packages/com.example.kit/Runtime/Kit.asmref") '{ "reference": "Game.UI" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $u4, "-DryRun")
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "Kit\.asmref \(reference 'Game\.UI'\)") "an embedded package's .asmref that names a layer's assembly is refused"
+    # Not on a later run, when the layer's assembly is already there: adding a folder to it is what an .asmref is for
+    $u5 = New-FakeProject "U5" $full
+    [void](Invoke-Scaffold @("-ProjectPath", $u5))
+    New-Item -ItemType Directory -Force (Join-Path $u5 "Assets/Features/Shop") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u5 "Assets/Features/Shop/Shop.asmref") '{ "reference": "Game.Gameplay" }'
+    Set-Content -LiteralPath (Join-Path $u5 "Assets/Features/Shop/Shop.cs") "namespace Game.Gameplay { public class Shop { } }"
+    $r = Invoke-Scaffold @("-ProjectPath", $u5, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -notmatch "ERROR") "an .asmref into a layer assembly that already exists does not block a later run"
+    # Not for the test assembly while Test Framework is missing: this run does not create it. Once the package is there, it does
+    $u6 = New-FakeProject "U6" '{"dependencies":{}}'
+    New-Item -ItemType Directory -Force (Join-Path $u6 "Assets/Checks") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u6 "Assets/Checks/Checks.asmref") '{ "reference": "Game.Core.Tests" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $u6, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -notmatch "ERROR" -and $r.Output -match "WARN.*test-framework") "without Test Framework an .asmref that names the test assembly does not block the run"
+    Set-Content -LiteralPath (Join-Path $u6 "Packages/manifest.json") $full
+    $r = Invoke-Scaffold @("-ProjectPath", $u6, "-DryRun")
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "Checks\.asmref \(reference 'Game\.Core\.Tests'\)") "with Test Framework the same .asmref is refused"
+    # Not in a folder Unity does not import (a name that starts with "." or ends with "~")
+    $u7 = New-FakeProject "U7" $full
+    New-Item -ItemType Directory -Force (Join-Path $u7 "Assets/Old~"), (Join-Path $u7 "Assets/.archive/Code"), (Join-Path $u7 "Packages/com.example.kit/Samples~/Demo") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u7 "Assets/Old~/Old.asmref") '{ "reference": "Game.Core" }'
+    Set-Content -LiteralPath (Join-Path $u7 "Assets/.archive/Code/Archive.asmref") '{ "reference": "Game.Gameplay" }'
+    Set-Content -LiteralPath (Join-Path $u7 "Packages/com.example.kit/Samples~/Demo/Demo.asmref") '{ "reference": "Game.UI" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $u7, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -notmatch "ERROR") "an .asmref in a folder Unity does not import does not block the run"
+    # The duplicate-name check for asmdefs is narrowed the same two ways
+    $u8 = New-FakeProject "U8" $full
+    New-Item -ItemType Directory -Force (Join-Path $u8 "Assets/Old~"), (Join-Path $u8 "Assets/.archive/Code"), (Join-Path $u8 "Packages/com.example.kit/Samples~/Demo") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u8 "Assets/Old~/Game.Core.asmdef") '{ "name": "Game.Core" }'
+    Set-Content -LiteralPath (Join-Path $u8 "Assets/.archive/Code/Archive.asmdef") '{ "name": "Game.Gameplay" }'
+    Set-Content -LiteralPath (Join-Path $u8 "Packages/com.example.kit/Samples~/Demo/Demo.asmdef") '{ "name": "Game.UI" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $u8, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -notmatch "ERROR") "an asmdef with a layer's assembly name in a folder Unity does not import does not block the run"
+    $u9 = New-FakeProject "U9" '{"dependencies":{}}'
+    New-Item -ItemType Directory -Force (Join-Path $u9 "Assets/Checks") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u9 "Assets/Checks/Checks.asmdef") '{ "name": "Game.Core.Tests" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $u9, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -notmatch "ERROR" -and $r.Output -match "WARN.*test-framework") "without Test Framework an asmdef named like the test assembly does not block the run"
+    Set-Content -LiteralPath (Join-Path $u9 "Packages/manifest.json") $full
+    $r = Invoke-Scaffold @("-ProjectPath", $u9, "-DryRun")
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "Checks\.asmdef \(assembly name 'Game\.Core\.Tests'\)") "with Test Framework the same asmdef is refused"
+
     # A Unity project in a subfolder of the repository: the attributes must take effect there, as git itself reports
     $nestedRepo = Join-Path $work "NestedRepo"
     $nested = Join-Path $nestedRepo "Game"
@@ -456,6 +530,55 @@ try {
     Set-Content -LiteralPath (Join-Path $nested2 ".gitattributes") "[attr]lfs filter=lfs diff=lfs merge=lfs -text`n[attr]unity-yaml merge=unityyamlmerge eol=lf`n*.png lfs`n*.unity unity-yaml"
     $r = Invoke-Scaffold @("-ProjectPath", $nested2, "-DryRun")
     Check ($r.Output -match "MERGE\s+\.gitattributes defines \[attr\] macros, which git ignores below the top of the repository") "an existing macro-based .gitattributes in a subfolder project is called out"
+
+    # A later run on a project that was set up earlier and has nothing new in the layer folders: it says so, and says what no longer applies
+    $v1 = New-FakeProject "V1" $full
+    $r = Invoke-Scaffold @("-ProjectPath", $v1)
+    Check ($r.Output -match "(?m)^Mode\s+: full scaffold\r?$" -and $r.Output -match "Next\s+: let Unity compile") "the first run is a full scaffold and ends with the Unity steps"
+    $r = Invoke-Scaffold @("-ProjectPath", $v1, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -match "Mode\s+: re-run on a project this skill set up earlier \(the layer folders hold only the starter code" -and $r.Output -match "Prefix\s+: Game \(from Assets/Scripts/Core/Game\.Core\.asmdef\)") "a second run on a project with only the starter code is reported as a re-run, with the prefix it found"
+    Check ($r.Output -match "Next\s+: nothing to compile or apply" -and $r.Output -notmatch "WARN") "a re-run that writes no code asks for no Unity steps and warns about nothing"
+    New-Item -ItemType Directory -Force (Join-Path $v1 "Assets/_Game") | Out-Null
+    Set-Content -LiteralPath (Join-Path $v1 "Assets/_Game/Thing.cs") "public class Thing { }"
+    $r = Invoke-Scaffold @("-ProjectPath", $v1, "-DryRun")
+    Check ($r.Output -match "Scripts\s+: 1 outside the layer folders \(Assets/_Game: 1\)" -and $r.Output -notmatch "WARN.*-Adopted") "once the rule docs exist, scripts outside the layers are counted but -Adopted is no longer suggested"
+    $r = Invoke-Scaffold @("-ProjectPath", $v1, "-Adopted", "-FastPlayMode", "-Product", "X", "-DryRun")
+    Check ($r.Output -match "WARN\s+No effect on the rule docs: -Adopted" -and $r.Output -match "WARN\s+No effect on Apply Defaults: -Product/-Company, -FastPlayMode") "options that cannot change files that already exist are called out"
+    [void](Invoke-Scaffold @("-ProjectPath", $v1, "-FastPlayMode", "-Product", "X"))
+    Check ((Read-Text $v1 "Assets/Scripts/Editor/ProjectSetup/ApplyProjectSettings.cs") -match 's_disableDomainReload = false;' -and (Read-Text $v1 "docs/coding-guidelines.md") -notmatch 'Adopted into an existing project') "and the existing files stay as they were"
+
+    # The test assembly added on a later run is new code: the Unity steps are asked for again
+    $v2 = New-FakeProject "V2" '{"dependencies":{}}'
+    [void](Invoke-Scaffold @("-ProjectPath", $v2))
+    Set-Content -LiteralPath (Join-Path $v2 "Packages/manifest.json") $full
+    $r = Invoke-Scaffold @("-ProjectPath", $v2)
+    Check ($r.Output -match "2 file\(s\) written" -and $r.Output -match "Mode\s+: re-run on a project" -and $r.Output -match "Next\s+: let Unity compile") "a re-run that adds the test assembly asks for the Unity steps"
+
+    # An Apply Defaults written by an earlier version of this skill still sets game-specific Player Settings: said, and left alone
+    $v3 = New-FakeProject "V3" $full
+    [void](Invoke-Scaffold @("-ProjectPath", $v3))
+    $oldApply = "using UnityEditor;`nnamespace Game.Editor.ProjectSetup`n{`n    public static class ApplyProjectSettings`n    {`n        [MenuItem(`"Tools/Project Setup/Apply Defaults`")]`n        public static void ApplyDefaults()`n        {`n            PlayerSettings.colorSpace = ColorSpace.Linear;`n            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;`n        }`n    }`n}`n"
+    Set-Content -LiteralPath (Join-Path $v3 "Assets/Scripts/Editor/ProjectSetup/ApplyProjectSettings.cs") $oldApply -NoNewline
+    $r = Invoke-Scaffold @("-ProjectPath", $v3)
+    Check ($r.ExitCode -eq 0 -and $r.Output -match "WARN\s+Assets/Scripts/Editor/ProjectSetup/ApplyProjectSettings\.cs was written by an earlier version of this skill: its Apply Defaults still sets color space, screen orientation every time") "an Apply Defaults from an earlier version that sets color space and orientation is called out"
+    Check ((Read-Text $v3 "Assets/Scripts/Editor/ProjectSetup/ApplyProjectSettings.cs") -eq $oldApply) "and that file is left exactly as it was"
+
+    # Scripts in a folder whose .asmref names a layer assembly that already exists are part of that layer, by name or by GUID
+    $v4 = New-FakeProject "V4" $full
+    [void](Invoke-Scaffold @("-ProjectPath", $v4))
+    New-Item -ItemType Directory -Force (Join-Path $v4 "Assets/Features/Shop/Items"), (Join-Path $v4 "Assets/Features/Hud"), (Join-Path $v4 "Assets/Vendor") | Out-Null
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Features/Shop/Shop.asmref") '{ "reference": "Game.Gameplay" }'
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Features/Shop/Shop.cs") "namespace Game.Gameplay { public class Shop { } }"
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Features/Shop/Items/Item.cs") "namespace Game.Gameplay { public class Item { } }"
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Scripts/UI/Game.UI.asmdef.meta") "fileFormatVersion: 2`nguid: 0123456789abcdef0123456789abcdef`n"
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Features/Hud/Hud.asmref") '{ "reference": "GUID:0123456789ABCDEF0123456789abcdef" }'
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Features/Hud/Hud.cs") "namespace Game.UI { public class Hud { } }"
+    $r = Invoke-Scaffold @("-ProjectPath", $v4, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -match "(?m)^Scripts\s+: none outside the layer folders\r?$") "scripts in an .asmref folder of an existing layer assembly (by name or by GUID) are not counted as outside the layers"
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Vendor/Kit.asmref") '{ "reference": "GUID:ffffffffffffffffffffffffffffffff" }'
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Vendor/Kit.cs") "public class Kit { }"
+    $r = Invoke-Scaffold @("-ProjectPath", $v4, "-DryRun")
+    Check ($r.Output -match "Scripts\s+: 1 outside the layer folders \(Assets/Vendor: 1\)") "scripts in an .asmref folder of some other assembly still count as outside"
 }
 finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

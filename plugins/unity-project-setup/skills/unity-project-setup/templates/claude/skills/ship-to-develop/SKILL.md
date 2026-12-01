@@ -35,7 +35,8 @@ If any test fails, **do not commit**. Show the failures and stop.
 
 - **If `develop` exists only on the remote** (a fresh clone checks out just `{{STABLE_BRANCH}}`), create the local branch first: `git branch develop origin/develop`. Without it, the commands below fail with `invalid reference: develop`.
 - **If there is no `develop` branch at all** (neither local nor `origin/develop`), tell the user and offer to create it locally from `{{STABLE_BRANCH}}`. Creating it on the remote happens only with the push approval in step 6.
-- Commit on a `feat/<short-name>` branch. If you are on `develop` or `{{STABLE_BRANCH}}`, create the branch from `develop` first (switching keeps your uncommitted changes).
+- Commit on a `feat/<short-name>` branch. If you are on `develop` or `{{STABLE_BRANCH}}`, create the branch from `develop` first: `git switch -c feat/<short-name> develop` (switching keeps your uncommitted changes).
+- **If git refuses that switch** (`Your local changes to the following files would be overwritten by checkout`), a file with uncommitted changes differs between the branch you are on and `develop`. Nothing has changed: you are still on the same branch and the files are as they were. Do not stash, discard or force past it (`-f`, `--discard-changes`, `-m`), whether the changes are yours or someone else's — show the files git listed and ask.
 - Message: title `feat|fix|refactor|docs|chore|test(scope): …` describing what changed and how (reason or condition in parentheses). Body: `- ` lines with what changed and numbers (before → after), and how it was verified. End with any attribution trailer your environment requires.
 - Never skip hooks (`--no-verify`).
 

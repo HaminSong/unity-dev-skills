@@ -199,6 +199,7 @@ function Test-OurCode([string]$rel) {
 }
 
 $writeCode = -not $DocsOnly   # folders, asmdefs and starter code
+$setUpEarlier = $false        # this skill's Core assembly and starter code are already in place
 $grown = $false               # set up by this skill earlier and developed since
 $addTestsOnly = $false        # a grown project that never got its test assembly (Test Framework was missing at first)
 if (-not $DocsOnly) {
@@ -270,7 +271,16 @@ if ($writeCode -and -not $hasTests) {
 $rulesAdopted = [bool]($DocsOnly -or $Adopted)
 $outsideLine = if ($writeCode) { "none outside the layer folders" } else { "" }
 $duplicates = @()
-$ourAssemblies = @($layers.Keys | Where-Object { $Skip -notcontains $_ } | ForEach-Object { "$Prefix.$_" })
+# The assemblies this run can write: not a skipped layer, and not the test assembly while Test Framework is missing.
+$ourAssemblies = @($layers.Keys | Where-Object { ($Skip -notcontains $_) -and -not ($layers[$_].Test -and -not $writeTests) } | ForEach-Object { "$Prefix.$_" })
+# An assembly reference file (.asmref) hands every script in its folder to the assembly it names. One that names a layer's
+# assembly this run is about to create would put scripts the template never saw into that assembly. A layer whose asmdef is
+# already in place is left out: adding a folder to an existing assembly is what the file is for.
+$captures = @()
+$newAssemblies = @($ourAssemblies | Where-Object { $name = $_.Substring($Prefix.Length + 1); -not (Test-Path -LiteralPath (Join-Path $scripts "$($layers[$name].Dir)/$_.asmdef")) })
+# Unity does not import a file or folder whose name starts with "." or ends with "~" (Samples~, Documentation~), so an .asmdef
+# there declares no assembly and an .asmref there hands nothing to one.
+function Test-UnityIgnored([string]$rel) { return $rel -match '(^|/)(\.[^/]*|[^/]*~)(/|$)' }
 if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
     # A folder that differs only in letter case ("Assets/scripts") is the same folder on Windows and macOS and another one on Linux.
     $expectedFolders = New-Object System.Collections.Generic.List[object]
@@ -285,23 +295,51 @@ if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
     }
 
     $layerRoots = @($layers.Keys | ForEach-Object { "Assets/Scripts/$($layers[$_].Dir)/" })
+    $assetFiles = @(Get-ChildItem -LiteralPath $assets -Recurse -File -ErrorAction SilentlyContinue |
+        Where-Object { $codeExtensions -contains $_.Extension.ToLowerInvariant() })
+
+    # A folder whose .asmref names a layer assembly that is already in place is part of that layer: its scripts compile into the
+    # layer's assembly, so they are not counted as code outside the layers. Unity writes the reference as the assembly's name or
+    # as "GUID:<guid of the asmdef>" (the Inspector's default), which is read from the .meta beside the layer's asmdef.
+    $layerGuids = @{}
+    foreach ($name in $layers.Keys) {
+        $metaPath = Join-Path $scripts "$($layers[$name].Dir)/$Prefix.$name.asmdef.meta"
+        if ((Test-Path -LiteralPath $metaPath -PathType Leaf) -and [IO.File]::ReadAllText($metaPath) -match '(?m)^guid:\s*([0-9a-fA-F]{32})\s*$') {
+            $layerGuids[$matches[1].ToLowerInvariant()] = "$Prefix.$name"
+        }
+    }
+    $joinedRoots = @()
+    foreach ($file in $assetFiles) {
+        if ($file.Extension.ToLowerInvariant() -ne ".asmref") { continue }
+        $rel = $file.FullName.Substring($ProjectPath.Length + 1).Replace('\', '/')
+        if (Test-UnityIgnored $rel) { continue }
+        $target = if ([IO.File]::ReadAllText($file.FullName) -match '"reference"\s*:\s*"([^"]+)"') { $matches[1] } else { "" }
+        if ($target -match '^GUID:([0-9a-fA-F]{32})$') { $target = $layerGuids[$matches[1].ToLowerInvariant()] }
+        if ($target -and $ourAssemblies -contains $target -and $newAssemblies -notcontains $target) { $joinedRoots += $rel.Substring(0, $rel.LastIndexOf('/') + 1) }
+    }
+
     $byFolder = @{}
     $outside = 0
     $clash = $null
-    foreach ($file in @(Get-ChildItem -LiteralPath $assets -Recurse -File -ErrorAction SilentlyContinue)) {
+    foreach ($file in $assetFiles) {
         $extension = $file.Extension.ToLowerInvariant()
-        if ($extension -ne ".cs" -and $extension -ne ".asmdef") { continue }
         $rel = $file.FullName.Substring($ProjectPath.Length + 1).Replace('\', '/')
+        if ($extension -eq ".asmref") {
+            # Wherever it sits: one inside a layer folder that is being written was already refused above as foreign code.
+            if (-not (Test-UnityIgnored $rel) -and [IO.File]::ReadAllText($file.FullName) -match '"reference"\s*:\s*"([^"]+)"' -and $newAssemblies -contains $matches[1]) { $captures += "$rel (reference '$($matches[1])')" }
+            continue
+        }
         $inLayer = @($layerRoots | Where-Object { $rel.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
         if ($extension -eq ".asmdef") {
             # Unity refuses two assemblies with one name, wherever they sit and whatever the file is called:
             # the name that counts is the "name" inside the asmdef.
-            if (-not $inLayer) {
+            if (-not $inLayer -and -not (Test-UnityIgnored $rel)) {
                 $declared = if ([IO.File]::ReadAllText($file.FullName) -match '"name"\s*:\s*"([^"]+)"') { $matches[1] } else { $file.BaseName }
                 if ($ourAssemblies -contains $declared -or $ourAssemblies -contains $file.BaseName) { $duplicates += "$rel (assembly name '$declared')" }
             }
             continue
         }
+        if (-not $inLayer) { $inLayer = @($joinedRoots | Where-Object { $rel.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 }
         if ($inLayer -or $rel -match '^Assets/(Plugins|ThirdParty|TutorialInfo|Samples|TextMesh Pro|StreamingAssets)/') { continue }
         $outside++
         $parts = $rel.Split('/')
@@ -316,10 +354,10 @@ if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
     if ($outside -gt 0) {
         $top = @($byFolder.GetEnumerator() | Sort-Object -Property Value -Descending | Select-Object -First 3 | ForEach-Object { "$($_.Key): $($_.Value)" }) -join ", "
         $outsideLine = "$outside outside the layer folders ($top)"
-        # Not on a later run of a project whose rule docs already carry the adopted note.
-        $guidelines = Join-Path $ProjectPath "docs/coding-guidelines.md"
-        $alreadyAdopted = (Test-Path -LiteralPath $guidelines -PathType Leaf) -and ([IO.File]::ReadAllText($guidelines) -match 'Adopted into an existing project')
-        if (-not $rulesAdopted -and -not $alreadyAdopted) {
+        # Not on a later run: -Adopted only shapes the rule docs as they are written. Once docs/coding-guidelines.md exists
+        # (with the adopted note or without it) the option changes nothing, so the advice would lead nowhere.
+        $rulesWritten = Test-Path -LiteralPath (Join-Path $ProjectPath "docs/coding-guidelines.md") -PathType Leaf
+        if (-not $rulesAdopted -and -not $rulesWritten) {
             $warnings.Add("$outside script(s) already exist outside the layer folders ($top). If they are this project's own code, run with -Adopted: the rule docs are then marked as adopted (existing code wins where they differ) and the naming rules stay out of .editorconfig. Ignore this for third-party or sample code.")
         }
     }
@@ -328,18 +366,78 @@ if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
     }
 }
 
+# Options that only shape a file as it is written do nothing once that file exists (existing files are never changed). Say so,
+# rather than print the option in the header and leave the caller to believe it was applied.
+$guidelinesPath = Join-Path $ProjectPath "docs/coding-guidelines.md"
+if ($Adopted -and -not $DocsOnly -and (Test-Path -LiteralPath $guidelinesPath -PathType Leaf) -and
+    ([IO.File]::ReadAllText($guidelinesPath) -notmatch 'Adopted into an existing project')) {
+    $warnings.Add("No effect on the rule docs: -Adopted. docs/coding-guidelines.md already exists without the adopted note, and existing files are never changed. To mark the rules as adopted now, add the note by hand (the skill's templates/docs/coding-guidelines.md shows it).")
+}
+$applyRel = "Editor/ProjectSetup/ApplyProjectSettings.cs"
+$applyPath = Join-Path $scripts $applyRel
+if (Test-Path -LiteralPath $applyPath -PathType Leaf) {
+    if (-not $DocsOnly) {
+        $unapplied = @()
+        if ($Product -or $Company) { $unapplied += "-Product/-Company" }
+        if ($FastPlayMode) { $unapplied += "-FastPlayMode" }
+        if ($unapplied.Count -gt 0) {
+            $warnings.Add("No effect on Apply Defaults: $($unapplied -join ', '). Assets/Scripts/$applyRel already exists, and existing files are never changed. Edit the values at the top of that file instead (the product and company names, the Domain Reload switch).")
+        }
+    }
+    # Earlier versions of this skill wrote an Apply Defaults that also set game-specific Player Settings. A project set up back
+    # then still has that file: running the menu again would put those values back over whatever the project has chosen since.
+    if (Test-OurCode $applyRel) {
+        $applyText = [IO.File]::ReadAllText($applyPath)
+        $stillSets = @()
+        if ($applyText -match 'PlayerSettings\.colorSpace\s*=') { $stillSets += "color space" }
+        if ($applyText -match 'PlayerSettings\.defaultInterfaceOrientation\s*=') { $stillSets += "screen orientation" }
+        if ($applyText -match 'activeInputHandler') { $stillSets += "Active Input Handling" }
+        if ($stillSets.Count -gt 0) {
+            $warnings.Add("Assets/Scripts/$applyRel was written by an earlier version of this skill: its Apply Defaults still sets $($stillSets -join ', ') every time it runs, which the current version leaves to the project. The file was left as it is. Before running Apply Defaults again, check that the values in that file are still what the project wants, or remove those lines from it.")
+        }
+    }
+}
+
 # Embedded packages declare assemblies too.
 $packagesDir = Join-Path $ProjectPath "Packages"
 if ($writeCode -and (Test-Path -LiteralPath $packagesDir -PathType Container)) {
-    foreach ($file in @(Get-ChildItem -LiteralPath $packagesDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -eq ".asmdef" })) {
-        if ([IO.File]::ReadAllText($file.FullName) -match '"name"\s*:\s*"([^"]+)"' -and $ourAssemblies -contains $matches[1]) {
-            $duplicates += "$($file.FullName.Substring($ProjectPath.Length + 1).Replace('\', '/')) (assembly name '$($matches[1])')"
+    foreach ($file in @(Get-ChildItem -LiteralPath $packagesDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -eq ".asmdef" -or $_.Extension -eq ".asmref" })) {
+        $rel = $file.FullName.Substring($ProjectPath.Length + 1).Replace('\', '/')
+        $text = [IO.File]::ReadAllText($file.FullName)
+        if ($file.Extension -eq ".asmref") {
+            if (-not (Test-UnityIgnored $rel) -and $text -match '"reference"\s*:\s*"([^"]+)"' -and $newAssemblies -contains $matches[1]) { $captures += "$rel (reference '$($matches[1])')" }
+        }
+        elseif (-not (Test-UnityIgnored $rel) -and $text -match '"name"\s*:\s*"([^"]+)"' -and $ourAssemblies -contains $matches[1]) {
+            $duplicates += "$rel (assembly name '$($matches[1])')"
         }
     }
 }
 if ($writeCode -and $duplicates.Count -gt 0) {
     Stop-Scaffold ("An assembly with a layer's name already exists outside the layer folders, and Unity refuses two assemblies with one name:`n  " + ($duplicates -join "`n  ") +
         "`nNothing was written. Pick another -Prefix, or use -DocsOnly if this project already has its own structure.")
+}
+if ($writeCode -and $captures.Count -gt 0) {
+    Stop-Scaffold ("An assembly reference file (.asmref) names an assembly this setup would create, so the scripts in its folder would be compiled into the new layer assembly:`n  " + ($captures -join "`n  ") +
+        "`nNothing was written. Pick another -Prefix, or remove or retarget the .asmref first.")
+}
+# A grown project gets only the test assembly it never had. If the project has made one of its own under that name since, or an
+# .asmref names it, writing ours would give Unity two assemblies with one name or hand it scripts it never saw: leave it out and say so.
+if ($addTestsOnly) {
+    $testAssemblies = @($layers.Keys | Where-Object { $layers[$_].Test } | ForEach-Object { "$Prefix.$_" })
+    $taken = @()
+    foreach ($root in @($assets, $packagesDir)) {
+        if (-not (Test-Path -LiteralPath $root -PathType Container)) { continue }
+        foreach ($file in @(Get-ChildItem -LiteralPath $root -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -eq ".asmdef" -or $_.Extension -eq ".asmref" })) {
+            $rel = $file.FullName.Substring($ProjectPath.Length + 1).Replace('\', '/')
+            if (Test-UnityIgnored $rel) { continue }
+            $key = if ($file.Extension -eq ".asmref") { "reference" } else { "name" }
+            if ([IO.File]::ReadAllText($file.FullName) -match ('"' + $key + '"\s*:\s*"([^"]+)"') -and $testAssemblies -contains $matches[1]) { $taken += "$rel ($key '$($matches[1])')" }
+        }
+    }
+    if ($taken.Count -gt 0) {
+        $addTestsOnly = $false
+        $warnings.Add("The test assembly was NOT added: its name is already in use in this project ($($taken -join '; ')), and Unity refuses two assemblies with one name. If that is the project's own test assembly, nothing more is needed; otherwise rename or remove it and run the scaffold again.")
+    }
 }
 
 # ---------- Unity Editor (read-only: is this project open right now?) ----------
@@ -739,6 +837,7 @@ Write-Output "Project : $ProjectPath"
 $modeLabel = if ($DocsOnly) { "docs only (existing project: no folders, asmdefs or starter code)" }
     elseif ($grown -and $addTestsOnly) { "re-run on a project this skill set up earlier (only missing docs and rule files are written, plus the test assembly it never got; other asmdefs and code are left as they are)" }
     elseif ($grown) { "re-run on a project this skill set up earlier (only missing docs and rule files are written; asmdefs and starter code are left as they are)" }
+    elseif ($setUpEarlier) { "re-run on a project this skill set up earlier (the layer folders hold only the starter code: whatever is missing is written, existing files are left as they are)" }
     elseif ($Adopted) { "full scaffold beside existing code (rule docs marked as adopted)" }
     else { "full scaffold" }
 Write-Output "Mode    : $modeLabel"
@@ -764,6 +863,7 @@ Write-Output "Editor  : $editorLine"
 Write-Output ""
 
 $created = 0; $skipped = 0
+$createdCode = 0   # asmdefs and scripts under Assets/: only these give Unity something new to compile
 $wroteGuidelines = $false
 $merges = New-Object System.Collections.Generic.List[string]
 try {
@@ -798,6 +898,7 @@ try {
         }
         Write-Output "WRITE  $rel"
         $created++
+        if ($key.StartsWith("Assets/")) { $createdCode++ }
         if ($key -eq "docs/coding-guidelines.md") { $wroteGuidelines = $true }
         if (-not $DryRun) {
             New-Item -ItemType Directory -Force -Path ([IO.Path]::GetDirectoryName($op.Path)) | Out-Null
@@ -820,8 +921,9 @@ if ($merges.Count -gt 0) {
     foreach ($m in $merges) { Write-Output "  $m" }
 }
 $next = @()
-if ($writeCode) { $next += "let Unity compile, run Tools > Project Setup > Apply Defaults, save the project (File > Save Project) and run the EditMode tests" }
-elseif ($addTestsOnly) { $next += "let Unity compile and run the EditMode tests" }
+# On a later run that wrote no code there is nothing new for Unity to compile or apply.
+if ($writeCode -and ($createdCode -gt 0 -or -not $setUpEarlier)) { $next += "let Unity compile, run Tools > Project Setup > Apply Defaults, save the project (File > Save Project) and run the EditMode tests" }
+elseif ($addTestsOnly -and $createdCode -gt 0) { $next += "let Unity compile and run the EditMode tests" }
 if ($rulesAdopted -and $wroteGuidelines) { $next += "check the adopted rules against the existing code (the 'Adopted' table at the top of docs/coding-guidelines.md)" }
 if ($merges.Count -gt 0) { $next += "merge the files listed above" }
 if ($next.Count -eq 0) { $next += "nothing to compile or apply" }

@@ -106,6 +106,26 @@ try {
     Invoke-Git fetch -q origin | Out-Null
     $c = Get-Ahead-Behind
     Check ($c.Local -eq 0 -and $c.Remote -eq 0) "first ship: afterwards the comparison works and reads 0 0"
+
+    # 5. Step 4 from the stable branch: an uncommitted file that differs between main and develop blocks the switch
+    Set-Location $work
+    Invoke-Git init -q --bare blocked.git | Out-Null
+    Invoke-Git clone -q blocked.git blocked | Out-Null
+    Set-Location blocked
+    Write-File "shared.txt" "base"
+    Invoke-Git add shared.txt | Out-Null; Invoke-Git commit -q -m "chore: setup" | Out-Null
+    Invoke-Git branch -M main | Out-Null
+    Invoke-Git switch -q -c develop | Out-Null
+    Write-File "shared.txt" "changed on develop"
+    Invoke-Git add shared.txt | Out-Null; Invoke-Git commit -q -m "feat: on develop" | Out-Null
+    Invoke-Git switch -q main | Out-Null
+    Write-File "shared.txt" "work in progress on main"                         # uncommitted, and develop has another version
+    Write-File "task-c.txt" "task c"
+    $r = Invoke-Git switch -c feat/c develop
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "would be overwritten") "creating feat/ from develop is refused when an uncommitted file differs between the two branches"
+    $still = (Invoke-Git symbolic-ref --short HEAD).Output.Trim() -eq "main" -and (Invoke-Git rev-parse -q --verify refs/heads/feat/c).ExitCode -ne 0 -and
+        (Get-Content -Raw shared.txt).Trim() -eq "work in progress on main" -and (Test-Path -LiteralPath "task-c.txt")
+    Check $still "the refused switch changed nothing: still on main, no feat/ branch, the uncommitted work intact"
 }
 finally {
     Set-Location ([IO.Path]::GetTempPath())
