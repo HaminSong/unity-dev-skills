@@ -359,6 +359,23 @@ try {
     Set-Content -LiteralPath (Join-Path $t4 "Packages/manifest.json") $full
     $r = Invoke-Scaffold @("-ProjectPath", $t4)
     Check ($r.Output -match "Mode\s+: re-run" -and $r.Output -match "2 file\(s\) written" -and (Test-Path -LiteralPath (Join-Path $t4 "Assets/Scripts/Core/Tests/EditMode/EventBusTests.cs"))) "the test assembly is added on a later run even after the project has grown"
+    # Not when the project has made a test assembly of that name itself in the meantime, or an .asmref names it: two assemblies with one name
+    foreach ($case in @(@("T4b", "Assets/Tests/Own.asmdef", '{ "name": "Game.Core.Tests" }', "an asmdef"), @("T4c", "Packages/com.example.kit/Tests/Kit.asmref", '{ "reference": "Game.Core.Tests" }', "an .asmref"), @("T4d", "Assets/Old~/Own.asmdef", '{ "name": "Game.Core.Tests" }', $null))) {
+        $t4x = New-FakeProject $case[0] '{"dependencies":{}}'
+        [void](Invoke-Scaffold @("-ProjectPath", $t4x))
+        Set-Content -LiteralPath (Join-Path $t4x "Assets/Scripts/Gameplay/Player.cs") "namespace Game.Gameplay { public class Player { } }"
+        New-Item -ItemType Directory -Force (Split-Path -Parent (Join-Path $t4x $case[1])) | Out-Null
+        Set-Content -LiteralPath (Join-Path $t4x $case[1]) $case[2]
+        Set-Content -LiteralPath (Join-Path $t4x "Packages/manifest.json") $full
+        $r = Invoke-Scaffold @("-ProjectPath", $t4x)
+        $added = Test-Path -LiteralPath (Join-Path $t4x "Assets/Scripts/Core/Tests/EditMode/Game.Core.Tests.asmdef")
+        if ($case[3]) {
+            Check ($r.ExitCode -eq 0 -and -not $added -and $r.Output -match "WARN.*test assembly was NOT added" -and $r.Output -match [regex]::Escape((Split-Path -Leaf $case[1])) -and $r.Output -notmatch "plus the test assembly") "on a grown project the late test assembly is left out when $($case[3]) elsewhere already uses its name"
+        }
+        else {
+            Check ($r.ExitCode -eq 0 -and $added -and $r.Output -notmatch "NOT added") "an asmdef of that name in a folder Unity does not import does not hold the late test assembly back"
+        }
+    }
 
     # Small things that crashed or misled
     New-Item -ItemType Directory -Force (Join-Path $c "Library") | Out-Null

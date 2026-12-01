@@ -364,6 +364,25 @@ if ($writeCode -and $captures.Count -gt 0) {
     Stop-Scaffold ("An assembly reference file (.asmref) names an assembly this setup would create, so the scripts in its folder would be compiled into the new layer assembly:`n  " + ($captures -join "`n  ") +
         "`nNothing was written. Pick another -Prefix, or remove or retarget the .asmref first.")
 }
+# A grown project gets only the test assembly it never had. If the project has made one of its own under that name since, or an
+# .asmref names it, writing ours would give Unity two assemblies with one name or hand it scripts it never saw: leave it out and say so.
+if ($addTestsOnly) {
+    $testAssemblies = @($layers.Keys | Where-Object { $layers[$_].Test } | ForEach-Object { "$Prefix.$_" })
+    $taken = @()
+    foreach ($root in @($assets, $packagesDir)) {
+        if (-not (Test-Path -LiteralPath $root -PathType Container)) { continue }
+        foreach ($file in @(Get-ChildItem -LiteralPath $root -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -eq ".asmdef" -or $_.Extension -eq ".asmref" })) {
+            $rel = $file.FullName.Substring($ProjectPath.Length + 1).Replace('\', '/')
+            if (Test-UnityIgnored $rel) { continue }
+            $key = if ($file.Extension -eq ".asmref") { "reference" } else { "name" }
+            if ([IO.File]::ReadAllText($file.FullName) -match ('"' + $key + '"\s*:\s*"([^"]+)"') -and $testAssemblies -contains $matches[1]) { $taken += "$rel ($key '$($matches[1])')" }
+        }
+    }
+    if ($taken.Count -gt 0) {
+        $addTestsOnly = $false
+        $warnings.Add("The test assembly was NOT added: its name is already in use in this project ($($taken -join '; ')), and Unity refuses two assemblies with one name. If that is the project's own test assembly, nothing more is needed; otherwise rename or remove it and run the scaffold again.")
+    }
+}
 
 # ---------- Unity Editor (read-only: is this project open right now?) ----------
 $editorLine = "not running on this project"
