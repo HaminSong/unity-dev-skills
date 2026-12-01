@@ -530,6 +530,55 @@ try {
     Set-Content -LiteralPath (Join-Path $nested2 ".gitattributes") "[attr]lfs filter=lfs diff=lfs merge=lfs -text`n[attr]unity-yaml merge=unityyamlmerge eol=lf`n*.png lfs`n*.unity unity-yaml"
     $r = Invoke-Scaffold @("-ProjectPath", $nested2, "-DryRun")
     Check ($r.Output -match "MERGE\s+\.gitattributes defines \[attr\] macros, which git ignores below the top of the repository") "an existing macro-based .gitattributes in a subfolder project is called out"
+
+    # A later run on a project that was set up earlier and has nothing new in the layer folders: it says so, and says what no longer applies
+    $v1 = New-FakeProject "V1" $full
+    $r = Invoke-Scaffold @("-ProjectPath", $v1)
+    Check ($r.Output -match "(?m)^Mode\s+: full scaffold\r?$" -and $r.Output -match "Next\s+: let Unity compile") "the first run is a full scaffold and ends with the Unity steps"
+    $r = Invoke-Scaffold @("-ProjectPath", $v1, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -match "Mode\s+: re-run on a project this skill set up earlier \(the layer folders hold only the starter code" -and $r.Output -match "Prefix\s+: Game \(from Assets/Scripts/Core/Game\.Core\.asmdef\)") "a second run on a project with only the starter code is reported as a re-run, with the prefix it found"
+    Check ($r.Output -match "Next\s+: nothing to compile or apply" -and $r.Output -notmatch "WARN") "a re-run that writes no code asks for no Unity steps and warns about nothing"
+    New-Item -ItemType Directory -Force (Join-Path $v1 "Assets/_Game") | Out-Null
+    Set-Content -LiteralPath (Join-Path $v1 "Assets/_Game/Thing.cs") "public class Thing { }"
+    $r = Invoke-Scaffold @("-ProjectPath", $v1, "-DryRun")
+    Check ($r.Output -match "Scripts\s+: 1 outside the layer folders \(Assets/_Game: 1\)" -and $r.Output -notmatch "WARN.*-Adopted") "once the rule docs exist, scripts outside the layers are counted but -Adopted is no longer suggested"
+    $r = Invoke-Scaffold @("-ProjectPath", $v1, "-Adopted", "-FastPlayMode", "-Product", "X", "-DryRun")
+    Check ($r.Output -match "WARN\s+No effect on the rule docs: -Adopted" -and $r.Output -match "WARN\s+No effect on Apply Defaults: -Product/-Company, -FastPlayMode") "options that cannot change files that already exist are called out"
+    [void](Invoke-Scaffold @("-ProjectPath", $v1, "-FastPlayMode", "-Product", "X"))
+    Check ((Read-Text $v1 "Assets/Scripts/Editor/ProjectSetup/ApplyProjectSettings.cs") -match 's_disableDomainReload = false;' -and (Read-Text $v1 "docs/coding-guidelines.md") -notmatch 'Adopted into an existing project') "and the existing files stay as they were"
+
+    # The test assembly added on a later run is new code: the Unity steps are asked for again
+    $v2 = New-FakeProject "V2" '{"dependencies":{}}'
+    [void](Invoke-Scaffold @("-ProjectPath", $v2))
+    Set-Content -LiteralPath (Join-Path $v2 "Packages/manifest.json") $full
+    $r = Invoke-Scaffold @("-ProjectPath", $v2)
+    Check ($r.Output -match "2 file\(s\) written" -and $r.Output -match "Mode\s+: re-run on a project" -and $r.Output -match "Next\s+: let Unity compile") "a re-run that adds the test assembly asks for the Unity steps"
+
+    # An Apply Defaults written by an earlier version of this skill still sets game-specific Player Settings: said, and left alone
+    $v3 = New-FakeProject "V3" $full
+    [void](Invoke-Scaffold @("-ProjectPath", $v3))
+    $oldApply = "using UnityEditor;`nnamespace Game.Editor.ProjectSetup`n{`n    public static class ApplyProjectSettings`n    {`n        [MenuItem(`"Tools/Project Setup/Apply Defaults`")]`n        public static void ApplyDefaults()`n        {`n            PlayerSettings.colorSpace = ColorSpace.Linear;`n            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;`n        }`n    }`n}`n"
+    Set-Content -LiteralPath (Join-Path $v3 "Assets/Scripts/Editor/ProjectSetup/ApplyProjectSettings.cs") $oldApply -NoNewline
+    $r = Invoke-Scaffold @("-ProjectPath", $v3)
+    Check ($r.ExitCode -eq 0 -and $r.Output -match "WARN\s+Assets/Scripts/Editor/ProjectSetup/ApplyProjectSettings\.cs was written by an earlier version of this skill: its Apply Defaults still sets color space, screen orientation every time") "an Apply Defaults from an earlier version that sets color space and orientation is called out"
+    Check ((Read-Text $v3 "Assets/Scripts/Editor/ProjectSetup/ApplyProjectSettings.cs") -eq $oldApply) "and that file is left exactly as it was"
+
+    # Scripts in a folder whose .asmref names a layer assembly that already exists are part of that layer, by name or by GUID
+    $v4 = New-FakeProject "V4" $full
+    [void](Invoke-Scaffold @("-ProjectPath", $v4))
+    New-Item -ItemType Directory -Force (Join-Path $v4 "Assets/Features/Shop/Items"), (Join-Path $v4 "Assets/Features/Hud"), (Join-Path $v4 "Assets/Vendor") | Out-Null
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Features/Shop/Shop.asmref") '{ "reference": "Game.Gameplay" }'
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Features/Shop/Shop.cs") "namespace Game.Gameplay { public class Shop { } }"
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Features/Shop/Items/Item.cs") "namespace Game.Gameplay { public class Item { } }"
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Scripts/UI/Game.UI.asmdef.meta") "fileFormatVersion: 2`nguid: 0123456789abcdef0123456789abcdef`n"
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Features/Hud/Hud.asmref") '{ "reference": "GUID:0123456789ABCDEF0123456789abcdef" }'
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Features/Hud/Hud.cs") "namespace Game.UI { public class Hud { } }"
+    $r = Invoke-Scaffold @("-ProjectPath", $v4, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -match "(?m)^Scripts\s+: none outside the layer folders\r?$") "scripts in an .asmref folder of an existing layer assembly (by name or by GUID) are not counted as outside the layers"
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Vendor/Kit.asmref") '{ "reference": "GUID:ffffffffffffffffffffffffffffffff" }'
+    Set-Content -LiteralPath (Join-Path $v4 "Assets/Vendor/Kit.cs") "public class Kit { }"
+    $r = Invoke-Scaffold @("-ProjectPath", $v4, "-DryRun")
+    Check ($r.Output -match "Scripts\s+: 1 outside the layer folders \(Assets/Vendor: 1\)") "scripts in an .asmref folder of some other assembly still count as outside"
 }
 finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
