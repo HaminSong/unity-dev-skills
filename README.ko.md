@@ -139,6 +139,13 @@ Unity 공식 [`unity:new-unity-project`](https://github.com/Unity-Technologies/u
   - Test Runner에서 13/13 통과했습니다.
   - `CS0234` 위반이 Console에 떴습니다(위 GIF).
   - `ship-to-develop`을 따라 커밋했습니다. 작업 중이던 파일은 담지 않고, `feat/` 브랜치에서 커밋해 `develop`에 병합한 뒤, **push 전에 멈추고 승인을 요청**했습니다.
+- **0.4.2, 작성자 PC에서 코딩 에이전트가 실행**(Windows의 Unity 6000.3.28f1, Windows PowerShell 5.1):
+  - 새 프로젝트, 배치 모드: 셋업 전에 `Game.Core`를 가리키는 `.asmref`가 있으면 아무것도 쓰지 않고 거부합니다. Test Framework가 없으면 파일 25개를 쓰고 컴파일되며, 패키지를 설치하고 다시 실행하면 테스트 파일 2개가 추가됩니다. Apply Defaults는 로그 4줄을 남기고, 새 프로젝트에서는 `ProjectSettings.asset` · `EditorSettings.asset` · `VersionControlSettings.asset`이 실행 전후로 같습니다. EditMode 테스트 13/13.
+  - `.asmref` · asmdef 검사가 기대는 Unity 동작(배치 모드와 실행 중인 에디터 모두): `Assets/Old~/` 아래에서 레이어 어셈블리 이름을 선언한 asmdef는 중복 어셈블리 오류를 내지 않고 `.meta`도 생기지 않습니다. `<접두어>.Gameplay`를 가리키는 `.asmref`가 있는 폴더의 클래스는 그 어셈블리의 DLL에 들어갑니다.
+  - Input System 1.20.1, uGUI 2.0.0, URP 17.3.0을 설치한 상태에서 이 패키지들을 쓰는 Gameplay · UI 레이어 스크립트가 컴파일되고 13/13 통과합니다.
+  - 이전 버전으로 셋업한 프로젝트(실행 중인 에디터): 드라이런이 쓰는 접두어와 함께 재실행으로 표시하고, 그 프로젝트의 Apply Defaults가 아직 색 공간 · 화면 방향 · 입력 처리를 설정한다고 경고하며, 아무것도 쓰지 않습니다. EditMode 테스트 13개 통과.
+  - 스킬 경로와 프로젝트 경로 양쪽에 공백과 한글이 있어도 스캐폴드가 실행됩니다.
+  - 새 프로젝트의 `git init -b main`과 `git lfs install --local`은 전역 git 설정을 바꾸지 않고, 스테이징에는 `.meta`가 들어가고 `Library/` 아래는 들어가지 않습니다.
 - **0.4.0, 작성자 PC에서 코딩 에이전트가 실행**(Unity 6000.3.10f1, 따로 적지 않으면 배치 모드):
   - 새 프로젝트: 파일 27개 생성, 컴파일 통과, Apply Defaults 실행 후 설정(새 제품 이름, 빠른 Play 모드)이 배치 실행 종료 시 디스크에 기록됨, EditMode 테스트 13/13, Unity가 `.meta`를 만든 뒤 다시 실행하면 27개 모두 건너뜀. Unity 6000.6.3f1에서도 13/13.
   - Test Framework가 없는 프로젝트도 컴파일됩니다(테스트 어셈블리는 쓰지 않음). 패키지를 설치하고 다시 실행하면 테스트 파일 2개가 추가되고 13/13 통과합니다.
@@ -147,7 +154,9 @@ Unity 공식 [`unity:new-unity-project`](https://github.com/Unity-Technologies/u
   - 스캐폴드한 프로젝트를 클론하면 Unity가 `.meta`로 빈 폴더를 다시 만들고 `git status`는 깨끗합니다.
   - 맥락이 없는 에이전트가 SKILL.md만 보고 기존 프로젝트와 새 프로젝트를 끝까지 따라 했습니다(다시 쓰기 전과 후).
 - **아직 확인하지 않은 것:**
-  - 0.4.2의 `.asmref`·asmdef 검사가 기대는 Unity 동작(`.asmref` 폴더의 스크립트가 지정한 어셈블리로 들어가는 것, 이름이 `.`으로 시작하거나 `~`로 끝나는 폴더를 Unity가 가져오지 않는 것)은 Unity에서 돌려 보지 않았습니다. 검사 자체는 CI에서 실행됩니다.
+  - macOS · Linux의 Unity(PowerShell 쪽은 CI에서 실행되지만, 위의 Unity 실행은 모두 Windows)
+  - 이름이 `.`으로 시작하는 폴더(Unity에서는 `~`로 끝나는 경우만 돌려 봤습니다)
+  - 실제 프로젝트에서의 `-DocsOnly`는 0.4.0 이후 다시 돌리지 않았습니다.
   - Unity 2022 LTS 이하(위 내용은 모두 Unity 6)
   - CI에서 Unity 컴파일과 테스트
   - Claude Code 외 에이전트에 설치

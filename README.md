@@ -205,6 +205,13 @@ tests/ship-sync.Tests.ps1                ship-to-develop git steps against throw
   - Following `ship-to-develop`, the agent staged only the setup files, leaving the work in progress untouched. It committed on a `feat/` branch, merged into `develop`, and **stopped before pushing** to ask.
 
   ![Unity Test Runner: 13 EventBus tests passing](media/test-runner.jpg)
+- **0.4.2, run on the author's machine by a coding agent** (Unity 6000.3.28f1 on Windows, Windows PowerShell 5.1):
+  - Fresh project, batch mode: an `.asmref` that names `Game.Core` is refused before setup, with nothing written. Without Test Framework 25 files are written and compile; after installing the package a second run adds the two test files. Apply Defaults logs its four lines and leaves `ProjectSettings.asset`, `EditorSettings.asset` and `VersionControlSettings.asset` unchanged on a new project. 13/13 EditMode tests.
+  - The Unity behaviour the `.asmref` and asmdef checks rely on, in batch mode and in an open Editor: an asmdef that declares a layer's assembly name under `Assets/Old~/` gives no duplicate-assembly error and gets no `.meta`; a class in a folder with an `.asmref` to `<Prefix>.Gameplay` ends up in that assembly's DLL.
+  - With Input System 1.20.1, uGUI 2.0.0 and URP 17.3.0 installed, scripts in the Gameplay and UI layers that use those packages compile, and 13/13 pass.
+  - A project set up with an earlier version, in an open Editor: the dry run reports a re-run with the prefix in use and warns that its Apply Defaults still sets color space, screen orientation and Active Input Handling; nothing is written. Its 13 EditMode tests pass.
+  - The scaffold runs with spaces and non-ASCII characters in both the skill's path and the project's path.
+  - `git init -b main` and `git lfs install --local` on the new project leave the global git config unchanged; staging takes the `.meta` files and nothing under `Library/`.
 - **0.4.0, run on the author's machine by a coding agent** (Unity 6000.3.10f1, batch mode unless noted):
   - New project: 27 files written; the generated code compiles; Apply Defaults runs and its settings (a new product name, fast Play Mode) are on disk after the batch run quits; 13/13 EditMode tests; a second scaffold run after Unity wrote its `.meta` files skips all 27. 13/13 on Unity 6000.6.3f1 as well.
   - A project without Test Framework compiles (the test assembly is left out); after installing the package and running the scaffold again, the two test files are added and 13/13 pass.
@@ -215,7 +222,9 @@ tests/ship-sync.Tests.ps1                ship-to-develop git steps against throw
   - A second Unity (batch mode) on a project that is already open exits with code 1 and no reason in its log.
   - Agents with no prior context followed SKILL.md end to end on an existing project and on new ones, before and after it was rewritten.
 - **Not yet verified:**
-  - the Unity behaviour the `.asmref` and asmdef checks of 0.4.2 rely on (scripts in an `.asmref` folder join the assembly it names; Unity does not import a folder whose name starts with `.` or ends with `~`) was not run in Unity. The checks themselves run in CI
+  - Unity on macOS or Linux (the PowerShell side runs there in CI; every Unity run above was on Windows)
+  - a folder whose name starts with `.` (only the `~` case was run in Unity)
+  - `-DocsOnly` on a real project has not been run again since 0.4.0
   - Unity 2022 LTS or older (everything above is Unity 6)
   - Unity compile and tests in CI (these run only on the author's machine today)
   - installing on agents other than Claude Code
