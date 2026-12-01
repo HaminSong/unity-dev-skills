@@ -469,6 +469,22 @@ try {
     Set-Content -LiteralPath (Join-Path $u7 "Packages/com.example.kit/Samples~/Demo/Demo.asmref") '{ "reference": "Game.UI" }'
     $r = Invoke-Scaffold @("-ProjectPath", $u7, "-DryRun")
     Check ($r.ExitCode -eq 0 -and $r.Output -notmatch "ERROR") "an .asmref in a folder Unity does not import does not block the run"
+    # The duplicate-name check for asmdefs is narrowed the same two ways
+    $u8 = New-FakeProject "U8" $full
+    New-Item -ItemType Directory -Force (Join-Path $u8 "Assets/Old~"), (Join-Path $u8 "Assets/.archive/Code"), (Join-Path $u8 "Packages/com.example.kit/Samples~/Demo") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u8 "Assets/Old~/Game.Core.asmdef") '{ "name": "Game.Core" }'
+    Set-Content -LiteralPath (Join-Path $u8 "Assets/.archive/Code/Archive.asmdef") '{ "name": "Game.Gameplay" }'
+    Set-Content -LiteralPath (Join-Path $u8 "Packages/com.example.kit/Samples~/Demo/Demo.asmdef") '{ "name": "Game.UI" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $u8, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -notmatch "ERROR") "an asmdef with a layer's assembly name in a folder Unity does not import does not block the run"
+    $u9 = New-FakeProject "U9" '{"dependencies":{}}'
+    New-Item -ItemType Directory -Force (Join-Path $u9 "Assets/Checks") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u9 "Assets/Checks/Checks.asmdef") '{ "name": "Game.Core.Tests" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $u9, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -notmatch "ERROR" -and $r.Output -match "WARN.*test-framework") "without Test Framework an asmdef named like the test assembly does not block the run"
+    Set-Content -LiteralPath (Join-Path $u9 "Packages/manifest.json") $full
+    $r = Invoke-Scaffold @("-ProjectPath", $u9, "-DryRun")
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "Checks\.asmdef \(assembly name 'Game\.Core\.Tests'\)") "with Test Framework the same asmdef is refused"
 
     # A Unity project in a subfolder of the repository: the attributes must take effect there, as git itself reports
     $nestedRepo = Join-Path $work "NestedRepo"

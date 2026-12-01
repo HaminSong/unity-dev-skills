@@ -270,16 +270,15 @@ if ($writeCode -and -not $hasTests) {
 $rulesAdopted = [bool]($DocsOnly -or $Adopted)
 $outsideLine = if ($writeCode) { "none outside the layer folders" } else { "" }
 $duplicates = @()
-$ourAssemblies = @($layers.Keys | Where-Object { $Skip -notcontains $_ } | ForEach-Object { "$Prefix.$_" })
+# The assemblies this run can write: not a skipped layer, and not the test assembly while Test Framework is missing.
+$ourAssemblies = @($layers.Keys | Where-Object { ($Skip -notcontains $_) -and -not ($layers[$_].Test -and -not $writeTests) } | ForEach-Object { "$Prefix.$_" })
 # An assembly reference file (.asmref) hands every script in its folder to the assembly it names. One that names a layer's
 # assembly this run is about to create would put scripts the template never saw into that assembly. A layer whose asmdef is
-# already in place is left out: adding a folder to an existing assembly is what the file is for. So is the test assembly when
-# Test Framework is missing, because this run does not write it.
+# already in place is left out: adding a folder to an existing assembly is what the file is for.
 $captures = @()
-$newAssemblies = @($layers.Keys | Where-Object { ($Skip -notcontains $_) -and -not ($layers[$_].Test -and -not $writeTests) -and
-    -not (Test-Path -LiteralPath (Join-Path $scripts "$($layers[$_].Dir)/$Prefix.$_.asmdef")) } | ForEach-Object { "$Prefix.$_" })
-# Unity does not import a file or folder whose name starts with "." or ends with "~" (Samples~, Documentation~), so an .asmref
-# there hands nothing to any assembly.
+$newAssemblies = @($ourAssemblies | Where-Object { $name = $_.Substring($Prefix.Length + 1); -not (Test-Path -LiteralPath (Join-Path $scripts "$($layers[$name].Dir)/$_.asmdef")) })
+# Unity does not import a file or folder whose name starts with "." or ends with "~" (Samples~, Documentation~), so an .asmdef
+# there declares no assembly and an .asmref there hands nothing to one.
 function Test-UnityIgnored([string]$rel) { return $rel -match '(^|/)(\.[^/]*|[^/]*~)(/|$)' }
 if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
     # A folder that differs only in letter case ("Assets/scripts") is the same folder on Windows and macOS and another one on Linux.
@@ -311,7 +310,7 @@ if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
         if ($extension -eq ".asmdef") {
             # Unity refuses two assemblies with one name, wherever they sit and whatever the file is called:
             # the name that counts is the "name" inside the asmdef.
-            if (-not $inLayer) {
+            if (-not $inLayer -and -not (Test-UnityIgnored $rel)) {
                 $declared = if ([IO.File]::ReadAllText($file.FullName) -match '"name"\s*:\s*"([^"]+)"') { $matches[1] } else { $file.BaseName }
                 if ($ourAssemblies -contains $declared -or $ourAssemblies -contains $file.BaseName) { $duplicates += "$rel (assembly name '$declared')" }
             }
@@ -352,7 +351,7 @@ if ($writeCode -and (Test-Path -LiteralPath $packagesDir -PathType Container)) {
         if ($file.Extension -eq ".asmref") {
             if (-not (Test-UnityIgnored $rel) -and $text -match '"reference"\s*:\s*"([^"]+)"' -and $newAssemblies -contains $matches[1]) { $captures += "$rel (reference '$($matches[1])')" }
         }
-        elseif ($text -match '"name"\s*:\s*"([^"]+)"' -and $ourAssemblies -contains $matches[1]) {
+        elseif (-not (Test-UnityIgnored $rel) -and $text -match '"name"\s*:\s*"([^"]+)"' -and $ourAssemblies -contains $matches[1]) {
             $duplicates += "$rel (assembly name '$($matches[1])')"
         }
     }
