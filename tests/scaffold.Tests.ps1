@@ -452,6 +452,23 @@ try {
     Set-Content -LiteralPath (Join-Path $u5 "Assets/Features/Shop/Shop.cs") "namespace Game.Gameplay { public class Shop { } }"
     $r = Invoke-Scaffold @("-ProjectPath", $u5, "-DryRun")
     Check ($r.ExitCode -eq 0 -and $r.Output -notmatch "ERROR") "an .asmref into a layer assembly that already exists does not block a later run"
+    # Not for the test assembly while Test Framework is missing: this run does not create it. Once the package is there, it does
+    $u6 = New-FakeProject "U6" '{"dependencies":{}}'
+    New-Item -ItemType Directory -Force (Join-Path $u6 "Assets/Checks") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u6 "Assets/Checks/Checks.asmref") '{ "reference": "Game.Core.Tests" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $u6, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -notmatch "ERROR" -and $r.Output -match "WARN.*test-framework") "without Test Framework an .asmref that names the test assembly does not block the run"
+    Set-Content -LiteralPath (Join-Path $u6 "Packages/manifest.json") $full
+    $r = Invoke-Scaffold @("-ProjectPath", $u6, "-DryRun")
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "Checks\.asmref \(reference 'Game\.Core\.Tests'\)") "with Test Framework the same .asmref is refused"
+    # Not in a folder Unity does not import (a name that starts with "." or ends with "~")
+    $u7 = New-FakeProject "U7" $full
+    New-Item -ItemType Directory -Force (Join-Path $u7 "Assets/Old~"), (Join-Path $u7 "Assets/.archive/Code"), (Join-Path $u7 "Packages/com.example.kit/Samples~/Demo") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u7 "Assets/Old~/Old.asmref") '{ "reference": "Game.Core" }'
+    Set-Content -LiteralPath (Join-Path $u7 "Assets/.archive/Code/Archive.asmref") '{ "reference": "Game.Gameplay" }'
+    Set-Content -LiteralPath (Join-Path $u7 "Packages/com.example.kit/Samples~/Demo/Demo.asmref") '{ "reference": "Game.UI" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $u7, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -notmatch "ERROR") "an .asmref in a folder Unity does not import does not block the run"
 
     # A Unity project in a subfolder of the repository: the attributes must take effect there, as git itself reports
     $nestedRepo = Join-Path $work "NestedRepo"

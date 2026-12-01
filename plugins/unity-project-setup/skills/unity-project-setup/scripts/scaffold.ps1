@@ -273,9 +273,14 @@ $duplicates = @()
 $ourAssemblies = @($layers.Keys | Where-Object { $Skip -notcontains $_ } | ForEach-Object { "$Prefix.$_" })
 # An assembly reference file (.asmref) hands every script in its folder to the assembly it names. One that names a layer's
 # assembly this run is about to create would put scripts the template never saw into that assembly. A layer whose asmdef is
-# already in place is left out: adding a folder to an existing assembly is what the file is for.
+# already in place is left out: adding a folder to an existing assembly is what the file is for. So is the test assembly when
+# Test Framework is missing, because this run does not write it.
 $captures = @()
-$newAssemblies = @($layers.Keys | Where-Object { ($Skip -notcontains $_) -and -not (Test-Path -LiteralPath (Join-Path $scripts "$($layers[$_].Dir)/$Prefix.$_.asmdef")) } | ForEach-Object { "$Prefix.$_" })
+$newAssemblies = @($layers.Keys | Where-Object { ($Skip -notcontains $_) -and -not ($layers[$_].Test -and -not $writeTests) -and
+    -not (Test-Path -LiteralPath (Join-Path $scripts "$($layers[$_].Dir)/$Prefix.$_.asmdef")) } | ForEach-Object { "$Prefix.$_" })
+# Unity does not import a file or folder whose name starts with "." or ends with "~" (Samples~, Documentation~), so an .asmref
+# there hands nothing to any assembly.
+function Test-UnityIgnored([string]$rel) { return $rel -match '(^|/)(\.[^/]*|[^/]*~)(/|$)' }
 if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
     # A folder that differs only in letter case ("Assets/scripts") is the same folder on Windows and macOS and another one on Linux.
     $expectedFolders = New-Object System.Collections.Generic.List[object]
@@ -299,7 +304,7 @@ if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
         $rel = $file.FullName.Substring($ProjectPath.Length + 1).Replace('\', '/')
         if ($extension -eq ".asmref") {
             # Wherever it sits: one inside a layer folder that is being written was already refused above as foreign code.
-            if ([IO.File]::ReadAllText($file.FullName) -match '"reference"\s*:\s*"([^"]+)"' -and $newAssemblies -contains $matches[1]) { $captures += "$rel (reference '$($matches[1])')" }
+            if (-not (Test-UnityIgnored $rel) -and [IO.File]::ReadAllText($file.FullName) -match '"reference"\s*:\s*"([^"]+)"' -and $newAssemblies -contains $matches[1]) { $captures += "$rel (reference '$($matches[1])')" }
             continue
         }
         $inLayer = @($layerRoots | Where-Object { $rel.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
@@ -345,7 +350,7 @@ if ($writeCode -and (Test-Path -LiteralPath $packagesDir -PathType Container)) {
         $rel = $file.FullName.Substring($ProjectPath.Length + 1).Replace('\', '/')
         $text = [IO.File]::ReadAllText($file.FullName)
         if ($file.Extension -eq ".asmref") {
-            if ($text -match '"reference"\s*:\s*"([^"]+)"' -and $newAssemblies -contains $matches[1]) { $captures += "$rel (reference '$($matches[1])')" }
+            if (-not (Test-UnityIgnored $rel) -and $text -match '"reference"\s*:\s*"([^"]+)"' -and $newAssemblies -contains $matches[1]) { $captures += "$rel (reference '$($matches[1])')" }
         }
         elseif ($text -match '"name"\s*:\s*"([^"]+)"' -and $ourAssemblies -contains $matches[1]) {
             $duplicates += "$rel (assembly name '$($matches[1])')"
