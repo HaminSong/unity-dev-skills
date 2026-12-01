@@ -2,7 +2,7 @@
 
 [![scaffold CI](https://github.com/HaminSong/unity-dev-skills/actions/workflows/scaffold.yml/badge.svg)](https://github.com/HaminSong/unity-dev-skills/actions/workflows/scaffold.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.4.1-orange.svg)](https://github.com/HaminSong/unity-dev-skills/releases)
+[![Version](https://img.shields.io/badge/version-0.4.2-orange.svg)](https://github.com/HaminSong/unity-dev-skills/releases)
 [![Unity 6](https://img.shields.io/badge/Unity-6-black.svg?logo=unity)](https://unity.com)
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757.svg)](https://docs.claude.com/en/docs/claude-code/plugins)
 
@@ -120,10 +120,10 @@ Unity 공식 [`unity:new-unity-project`](https://github.com/Unity-Technologies/u
 
 **이 스킬이 하지 않는 것:** 이 스킬만으로 에이전트가 알아서 다 하게 되지는 않습니다. 무엇을 만들지 정하고, 검토하고, `main`에 반영하는 것은 사람이 합니다.
 
-## 검증 상태 (0.4.1)
+## 검증 상태 (0.4.2)
 
 - **자동(CI, `main` push와 PR마다):** 두 스크립트를 PowerShell 7(Ubuntu, macOS, Windows)과 Windows PowerShell 5.1에서 실행합니다.
-  - [`tests/scaffold.Tests.ps1`](tests/scaffold.Tests.ps1) 검사 161개: 실행 · 다시 실행 · 레이어 빼기 · 옵션, 경로 끝 구분자, 코드가 이미 있는 레이어 폴더에서 아무것도 쓰지 않고 멈추기(같은 이름의 asmdef가 있어도), Unity가 만든 `.meta`가 있는 상태의 재실행, `-DocsOnly`, LFS 줄 빼기, 안정 브랜치 감지, Test Framework 없는 프로젝트, 새로 만들 레이어 어셈블리를 가리키는 `.asmref` 거부(Test Framework가 없어 만들지 않는 테스트 어셈블리나 Unity가 가져오지 않는 폴더의 것은 제외, 같은 이름의 asmdef 검사도 동일) 등
+  - [`tests/scaffold.Tests.ps1`](tests/scaffold.Tests.ps1) 검사 164개: 실행 · 다시 실행 · 레이어 빼기 · 옵션, 경로 끝 구분자, 코드가 이미 있는 레이어 폴더에서 아무것도 쓰지 않고 멈추기(같은 이름의 asmdef가 있어도), Unity가 만든 `.meta`가 있는 상태의 재실행, `-DocsOnly`, LFS 줄 빼기, 안정 브랜치 감지, Test Framework 없는 프로젝트, 새로 만들 레이어 어셈블리를 가리키는 `.asmref` 거부(Test Framework가 없어 만들지 않는 테스트 어셈블리나 Unity가 가져오지 않는 폴더의 것은 제외, 같은 이름의 asmdef 검사도 동일), 나중에 추가되는 테스트 어셈블리의 이름이 이미 쓰이고 있으면 쓰지 않기 등
   - [`tests/ship-sync.Tests.ps1`](tests/ship-sync.Tests.ps1) 검사 22개: 남의 커밋 안 된 작업이 있는 임시 저장소에서 `ship-to-develop` git 단계 — 로컬 `develop`이 없는 새 클론, 뒤처지기만 한 `develop` 앞으로 감기(작업 트리 그대로), 양쪽에 커밋이 있을 때 멈춤과 승인 뒤 병합, 커밋 안 된 파일이 두 브랜치에서 달라 작업 브랜치 전환이 거부되는 경우(아무것도 바뀌지 않음). 0.2.1의 "커밋 전 `git pull --rebase`"가 같은 상황에서 거부되는 것도 확인합니다.
 - **작성자가 직접 실행(Unity 6000.3.28f1, 배치 모드):**
   - 생성된 코드가 컴파일되고, 스크립트가 폴더에 맞는 어셈블리로 들어갑니다.
@@ -147,6 +147,7 @@ Unity 공식 [`unity:new-unity-project`](https://github.com/Unity-Technologies/u
   - 스캐폴드한 프로젝트를 클론하면 Unity가 `.meta`로 빈 폴더를 다시 만들고 `git status`는 깨끗합니다.
   - 맥락이 없는 에이전트가 SKILL.md만 보고 기존 프로젝트와 새 프로젝트를 끝까지 따라 했습니다(다시 쓰기 전과 후).
 - **아직 확인하지 않은 것:**
+  - 0.4.2의 `.asmref`·asmdef 검사가 기대는 Unity 동작(`.asmref` 폴더의 스크립트가 지정한 어셈블리로 들어가는 것, 이름이 `.`으로 시작하거나 `~`로 끝나는 폴더를 Unity가 가져오지 않는 것)은 Unity에서 돌려 보지 않았습니다. 검사 자체는 CI에서 실행됩니다.
   - Unity 2022 LTS 이하(위 내용은 모두 Unity 6)
   - CI에서 Unity 컴파일과 테스트
   - Claude Code 외 에이전트에 설치
