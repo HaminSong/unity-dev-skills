@@ -271,6 +271,11 @@ $rulesAdopted = [bool]($DocsOnly -or $Adopted)
 $outsideLine = if ($writeCode) { "none outside the layer folders" } else { "" }
 $duplicates = @()
 $ourAssemblies = @($layers.Keys | Where-Object { $Skip -notcontains $_ } | ForEach-Object { "$Prefix.$_" })
+# An assembly reference file (.asmref) hands every script in its folder to the assembly it names. One that names a layer's
+# assembly this run is about to create would put scripts the template never saw into that assembly. A layer whose asmdef is
+# already in place is left out: adding a folder to an existing assembly is what the file is for.
+$captures = @()
+$newAssemblies = @($layers.Keys | Where-Object { ($Skip -notcontains $_) -and -not (Test-Path -LiteralPath (Join-Path $scripts "$($layers[$_].Dir)/$Prefix.$_.asmdef")) } | ForEach-Object { "$Prefix.$_" })
 if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
     # A folder that differs only in letter case ("Assets/scripts") is the same folder on Windows and macOS and another one on Linux.
     $expectedFolders = New-Object System.Collections.Generic.List[object]
@@ -290,8 +295,13 @@ if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
     $clash = $null
     foreach ($file in @(Get-ChildItem -LiteralPath $assets -Recurse -File -ErrorAction SilentlyContinue)) {
         $extension = $file.Extension.ToLowerInvariant()
-        if ($extension -ne ".cs" -and $extension -ne ".asmdef") { continue }
+        if ($extension -ne ".cs" -and $extension -ne ".asmdef" -and $extension -ne ".asmref") { continue }
         $rel = $file.FullName.Substring($ProjectPath.Length + 1).Replace('\', '/')
+        if ($extension -eq ".asmref") {
+            # Wherever it sits: one inside a layer folder that is being written was already refused above as foreign code.
+            if ([IO.File]::ReadAllText($file.FullName) -match '"reference"\s*:\s*"([^"]+)"' -and $newAssemblies -contains $matches[1]) { $captures += "$rel (reference '$($matches[1])')" }
+            continue
+        }
         $inLayer = @($layerRoots | Where-Object { $rel.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
         if ($extension -eq ".asmdef") {
             # Unity refuses two assemblies with one name, wherever they sit and whatever the file is called:
@@ -331,15 +341,24 @@ if ($writeCode -and (Test-Path -LiteralPath $assets -PathType Container)) {
 # Embedded packages declare assemblies too.
 $packagesDir = Join-Path $ProjectPath "Packages"
 if ($writeCode -and (Test-Path -LiteralPath $packagesDir -PathType Container)) {
-    foreach ($file in @(Get-ChildItem -LiteralPath $packagesDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -eq ".asmdef" })) {
-        if ([IO.File]::ReadAllText($file.FullName) -match '"name"\s*:\s*"([^"]+)"' -and $ourAssemblies -contains $matches[1]) {
-            $duplicates += "$($file.FullName.Substring($ProjectPath.Length + 1).Replace('\', '/')) (assembly name '$($matches[1])')"
+    foreach ($file in @(Get-ChildItem -LiteralPath $packagesDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -eq ".asmdef" -or $_.Extension -eq ".asmref" })) {
+        $rel = $file.FullName.Substring($ProjectPath.Length + 1).Replace('\', '/')
+        $text = [IO.File]::ReadAllText($file.FullName)
+        if ($file.Extension -eq ".asmref") {
+            if ($text -match '"reference"\s*:\s*"([^"]+)"' -and $newAssemblies -contains $matches[1]) { $captures += "$rel (reference '$($matches[1])')" }
+        }
+        elseif ($text -match '"name"\s*:\s*"([^"]+)"' -and $ourAssemblies -contains $matches[1]) {
+            $duplicates += "$rel (assembly name '$($matches[1])')"
         }
     }
 }
 if ($writeCode -and $duplicates.Count -gt 0) {
     Stop-Scaffold ("An assembly with a layer's name already exists outside the layer folders, and Unity refuses two assemblies with one name:`n  " + ($duplicates -join "`n  ") +
         "`nNothing was written. Pick another -Prefix, or use -DocsOnly if this project already has its own structure.")
+}
+if ($writeCode -and $captures.Count -gt 0) {
+    Stop-Scaffold ("An assembly reference file (.asmref) names an assembly this setup would create, so the scripts in its folder would be compiled into the new layer assembly:`n  " + ($captures -join "`n  ") +
+        "`nNothing was written. Pick another -Prefix, or remove or retarget the .asmref first.")
 }
 
 # ---------- Unity Editor (read-only: is this project open right now?) ----------

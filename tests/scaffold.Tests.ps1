@@ -429,6 +429,30 @@ try {
     $r = Invoke-Scaffold @("-ProjectPath", $u2, "-DryRun")
     Check ($r.ExitCode -ne 0 -and $r.Output -match "Kit\.asmdef \(assembly name 'Game\.Gameplay'\)") "an embedded package that declares a layer's assembly name is refused"
 
+    # An .asmref hands its folder's scripts to the assembly it names: one that names a layer about to be created is refused
+    $u3 = New-FakeProject "U3" $full
+    New-Item -ItemType Directory -Force (Join-Path $u3 "Assets/Legacy"), (Join-Path $u3 "Assets/Vendor") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u3 "Assets/Legacy/Legacy.asmref") '{ "reference": "Orbit.Core" }'
+    Set-Content -LiteralPath (Join-Path $u3 "Assets/Legacy/Old.cs") "public class Old { }"
+    Set-Content -LiteralPath (Join-Path $u3 "Assets/Vendor/Kit.asmref") '{ "reference": "GUID:0123456789abcdef0123456789abcdef" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $u3, "-Prefix", "Orbit")
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "ERROR\s+An assembly reference file" -and $r.Output -match "Legacy\.asmref \(reference 'Orbit\.Core'\)" -and $r.Output -notmatch "Kit\.asmref" -and -not (Test-Path -LiteralPath (Join-Path $u3 "Assets/Scripts")) -and -not (Test-Path -LiteralPath (Join-Path $u3 "docs"))) "an .asmref that names a layer's assembly is refused, with nothing written"
+    $r = Invoke-Scaffold @("-ProjectPath", $u3, "-Prefix", "Other", "-DryRun")
+    Check ($r.ExitCode -eq 0) "the same .asmref does not block another prefix"
+    $u4 = New-FakeProject "U4" $full
+    New-Item -ItemType Directory -Force (Join-Path $u4 "Packages/com.example.kit/Runtime") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u4 "Packages/com.example.kit/Runtime/Kit.asmref") '{ "reference": "Game.UI" }'
+    $r = Invoke-Scaffold @("-ProjectPath", $u4, "-DryRun")
+    Check ($r.ExitCode -ne 0 -and $r.Output -match "Kit\.asmref \(reference 'Game\.UI'\)") "an embedded package's .asmref that names a layer's assembly is refused"
+    # Not on a later run, when the layer's assembly is already there: adding a folder to it is what an .asmref is for
+    $u5 = New-FakeProject "U5" $full
+    [void](Invoke-Scaffold @("-ProjectPath", $u5))
+    New-Item -ItemType Directory -Force (Join-Path $u5 "Assets/Features/Shop") | Out-Null
+    Set-Content -LiteralPath (Join-Path $u5 "Assets/Features/Shop/Shop.asmref") '{ "reference": "Game.Gameplay" }'
+    Set-Content -LiteralPath (Join-Path $u5 "Assets/Features/Shop/Shop.cs") "namespace Game.Gameplay { public class Shop { } }"
+    $r = Invoke-Scaffold @("-ProjectPath", $u5, "-DryRun")
+    Check ($r.ExitCode -eq 0 -and $r.Output -notmatch "ERROR") "an .asmref into a layer assembly that already exists does not block a later run"
+
     # A Unity project in a subfolder of the repository: the attributes must take effect there, as git itself reports
     $nestedRepo = Join-Path $work "NestedRepo"
     $nested = Join-Path $nestedRepo "Game"
